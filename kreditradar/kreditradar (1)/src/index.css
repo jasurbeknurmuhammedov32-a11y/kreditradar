@@ -1,0 +1,147 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-navy-950: #0B1220;
+  --color-navy-900: #0F172A;
+  --color-navy-800: #1E293B;
+  --color-royal-800: #1E3A8A;
+  --color-royal-700: #1D4ED8;
+  --color-canvas: #EEF2F6;
+}
+
+:root {
+  --kr-primary: #0F172A;
+  --kr-accent: #1E3A8A;
+  --kr-canvas: #EEF2F6;
+  --kr-surface: #FFFFFF;
+}
+
+html[data-theme="emerald"] {
+  --kr-primary: #064E3B;
+  --kr-accent: #047857;
+}
+
+html[data-theme="slate"] {
+  --kr-primary: #18181B;
+  --kr-accent: #334155;
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  background-color: var(--kr-canvas);
+  color: #0F172A;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Soft fintech card elevation without nested border clutter */
+.kr-card {
+  background-color: #FFFFFF;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -8px rgba(15, 23, 42, 0.08);
+}
+
+.kr-card-hover {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.kr-card-hover:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.05), 0 14px 32px -10px rgba(15, 23, 42, 0.12);
+}
+
+.kr-card-hover:active {
+  transform: scale(0.99);
+}
+
+.kr-glass-nav {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.kr-glass-header {
+  background: rgba(238, 242, 246, 0.86);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 8px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Smooth sheet and modal entrance */
+@keyframes kr-sheet-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes kr-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kr-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: kr-sheet-up 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-fade-in {
+  animation: kr-fade-in 180ms ease-out forwards;
+}
+
+.animate-pop-in {
+  animation: kr-pop-in 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Subtle custom scrollbar for horizontal filter rows */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up,
+  .animate-fade-in,
+  .animate-pop-in,
+  .kr-card-hover {
+    animation: none !important;
+    transition: none !important;
+  }
+}

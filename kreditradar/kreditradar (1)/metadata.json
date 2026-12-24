@@ -1,0 +1,6 @@
+{
+  "name": "KreditRadar",
+  "description": "O‘zbekiston tijorat banklari kredit foizlarini taqqoslash, aniq moliyaviy kalkulyatorlar, huquqiy himoya va qarz boshqaruvi Telegram Mini App platformasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
