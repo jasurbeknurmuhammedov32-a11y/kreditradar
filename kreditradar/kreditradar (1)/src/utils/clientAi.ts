@@ -18,7 +18,7 @@ import {
 import { stripMarkdown } from './infographic.ts';
 
 const GEMINI_REST_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-const PRIMARY_MODEL = 'gemini-2.5-flash';
+const PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const AUTO_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const MANUAL_SYNC_COOLDOWN_MS = 15 * 1000;
 
