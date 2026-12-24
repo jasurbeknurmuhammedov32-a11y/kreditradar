@@ -463,7 +463,7 @@ export function AdminPanel({
       });
       setViralInfographicUrl(png);
       if (data.usedFallback) {
-        onToast('Google qidiruv cheklovi sabab standart gemini-2.5-flash rejimi ishlatildi.');
+        onToast('Google qidiruv cheklovi sabab standart gemini-3.5-flash-lite rejimi ishlatildi.');
       }
     } catch (err) {
       setViralError(err instanceof Error ? err.message : 'Kontent yaratishda xatolik.');
@@ -502,7 +502,7 @@ export function AdminPanel({
       setLawyerSources(validSources);
       setLawyerDate(dateStr);
       if (data.usedFallback) {
-        onToast('Google qidiruv cheklovi sabab standart gemini-2.5-flash rejimi ishlatildi.');
+        onToast('Google qidiruv cheklovi sabab standart gemini-3.5-flash-lite rejimi ishlatildi.');
       }
     } catch (err) {
       setLawyerError(err instanceof Error ? err.message : 'Javob olishda xatolik.');
@@ -1943,9 +1943,9 @@ export function AdminPanel({
                   </div>
                 </div>
                 <p className="rounded-xl bg-[#EEF2F6] px-3.5 py-2.5 text-xs text-slate-600">
-                  Ilova 100% statik rejimda ishlaydi (backend/API server talab qilinmaydi). Gemini
-                  so‘rovlari avval Google Search bilan, cheklov chiqsa avtomatik oddiy{' '}
-                  <strong>gemini-2.5-flash</strong> modeli bilan ishlaydi. Vercelda{' '}
+                  Ilova 100% statik rejimda ishlaydi (backend/API server talab qilinmaydi). Asosiy
+                  model — <strong>gemini-3.5-flash-lite</strong> (agar 404 xatosi chiqsa, aktiv
+                  flash model avtomatik tanlanadi). Vercelda{' '}
                   <strong>VITE_GEMINI_API_KEY</strong> muhit o‘zgaruvchisini ham kiritishingiz
                   mumkin.
                 </p>
