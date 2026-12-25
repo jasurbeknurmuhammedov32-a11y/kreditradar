@@ -206,6 +206,12 @@ export function saveTelegramBotToken(token: string): void {
 }
 
 export async function verifyAdminPinLocal(pin: string): Promise<boolean> {
+  const ok = await checkPin(pin);
+  if (ok) await syncAppeals();
+  return ok;
+}
+
+async function checkPin(pin: string): Promise<boolean> {
   if (typeof pin !== 'string' || pin.length < 4 || pin.length > 16) return false;
   const envPin = (import.meta.env.VITE_ADMIN_PIN as string | undefined)?.trim();
   if (envPin) {
@@ -411,8 +417,12 @@ export function addAppealLocally(input: {
   const now = new Date();
   const createdAt = `${now.toISOString().slice(0, 10)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const store = loadClientState();
+  const appealId = makeId('app');
+  void rpc('kr_add_appeal', {
+    p: { id: appealId, type: input.type, name: cleanName, contact: cleanContact, bankName: cleanBank, message: cleanMessage, createdAt },
+  });
   store.appeals.unshift({
-    id: makeId('app'),
+    id: appealId,
     type: input.type,
     name: cleanName,
     contact: cleanContact,
@@ -432,6 +442,8 @@ export function loadAppealsLocally(): AppealItem[] {
 export function deleteAppealLocally(id: string): AppealItem[] {
   const store = loadClientState();
   store.appeals = store.appeals.filter((a) => a.id !== id);
+  const secret = localStorage.getItem(SECRET_KEY);
+  if (secret) void rpc('kr_delete_appeal', { p_secret: secret, p_id: id });
   saveClientState(store);
   return store.appeals;
 }
@@ -718,3 +730,52 @@ async function syncUserStats(): Promise<void> {
   }
 }
 void syncUserStats();
+
+const SECRET_KEY = 'kr_admin_secret';
+
+async function rpc(name: string, body: unknown): Promise<unknown> {
+  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '');
+  const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+  if (!url || !key) return null;
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/${name}`, {
+      method: 'POST',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      keepalive: true,
+    });
+    return res.ok ? await res.json().catch(() => null) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Admin paroli kodda saqlanmaydi: har bir qurilmada bir marta kiritiladi
+function askSecret(): Promise<string> {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.85);display:flex;align-items:center;justify-content:center;padding:24px';
+    box.innerHTML = '<div style="background:#fff;color:#0F172A;border-radius:16px;padding:20px;width:100%;max-width:320px"><b>Murojaatlar paroli</b><input type="password" style="display:block;width:100%;margin:12px 0;padding:12px;border:1px solid #CBD5E1;border-radius:10px"><button style="width:100%;padding:12px;border-radius:10px;background:#0F172A;color:#fff">Kirish</button></div>';
+    box.querySelector('button')!.onclick = () => {
+      const value = box.querySelector('input')!.value.trim();
+      box.remove();
+      resolve(value);
+    };
+    document.body.appendChild(box);
+  });
+}
+
+async function syncAppeals(): Promise<void> {
+  if (!import.meta.env.VITE_SUPABASE_URL) return;
+  const secret = localStorage.getItem(SECRET_KEY) || (await askSecret());
+  if (!secret) return;
+  const list = await rpc('kr_list_appeals', { p_secret: secret });
+  if (!Array.isArray(list)) {
+    localStorage.removeItem(SECRET_KEY); // parol noto'g'ri: keyingi safar qayta so'raladi
+    return;
+  }
+  localStorage.setItem(SECRET_KEY, secret);
+  const state = loadClientState();
+  state.appeals = list as AppealItem[];
+  localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state));
+}
