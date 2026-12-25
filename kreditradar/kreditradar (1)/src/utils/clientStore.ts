@@ -103,26 +103,7 @@ const DEFAULT_SYNC_META: SyncMeta = {
   status: 'idle',
 };
 
-const DEFAULT_APPEALS: AppealItem[] = [
-  {
-    id: 'app-1',
-    type: 'Kredit muammosi',
-    name: 'Dilshod Karimov',
-    contact: '@dilshod_k',
-    bankName: 'TBC Bank',
-    message: 'Shartnomada ko‘rsatilmagan qo‘shimcha SMS/sug‘urta xizmati haqida aniqlashtirish kerak.',
-    createdAt: '2026-12-22 14:18',
-  },
-  {
-    id: 'app-2',
-    type: 'Ilova taklifi',
-    name: 'Madina Tursunova',
-    contact: '+998 90 412-**-**',
-    message:
-      'Muddatidan oldin qisman yopish (dosrochnoe pogashenie) jadvalini ham qo‘shsangiz juda foydali bo‘lardi.',
-    createdAt: '2026-12-23 09:45',
-  },
-];
+const DEFAULT_APPEALS: AppealItem[] = [];
 
 export function safeHttpUrl(input: unknown, fallback = ''): string {
   if (typeof input !== 'string') return fallback;
@@ -257,9 +238,9 @@ function defaultClientState(): ClientStoredState {
     syncMeta: structuredClone(DEFAULT_SYNC_META),
     appeals: structuredClone(DEFAULT_APPEALS),
     stats: {
-      totalUsers: 14820,
-      activeToday: 1264,
-      calculationsCount: 49312,
+      totalUsers: 0,
+      activeToday: 0,
+      calculationsCount: 0,
     },
   };
 }
@@ -269,6 +250,15 @@ export function loadClientState(): ClientStoredState {
     const rawStr = localStorage.getItem(STATE_STORAGE_KEY);
     if (!rawStr) return defaultClientState();
     const raw = JSON.parse(rawStr) as Record<string, unknown>;
+    if (Array.isArray(raw.appeals)) {
+      raw.appeals = (raw.appeals as AppealItem[]).filter((a) => a.id !== 'app-1' && a.id !== 'app-2');
+    }
+    const st = raw.stats as Record<string, number> | undefined;
+    if (st && st.totalUsers === 14820) {
+      st.totalUsers = 0;
+      st.activeToday = 0;
+      st.calculationsCount = Math.max(0, Number(st.calculationsCount) - 49312) || 0;
+    }
     const rawSettings = (raw.settings ?? {}) as Record<string, unknown>;
     const rawCbu = (rawSettings.cbuIndicators ?? {}) as Record<string, unknown>;
 
@@ -349,10 +339,10 @@ export function loadClientState(): ClientStoredState {
         ? (raw.appeals as AppealItem[])
         : structuredClone(DEFAULT_APPEALS),
       stats: {
-        totalUsers: Number((raw.stats as Record<string, unknown> | undefined)?.totalUsers) || 14820,
-        activeToday: Number((raw.stats as Record<string, unknown> | undefined)?.activeToday) || 1264,
+        totalUsers: Number((raw.stats as Record<string, unknown> | undefined)?.totalUsers) || 0,
+        activeToday: Number((raw.stats as Record<string, unknown> | undefined)?.activeToday) || 0,
         calculationsCount:
-          Number((raw.stats as Record<string, unknown> | undefined)?.calculationsCount) || 49312,
+          Number((raw.stats as Record<string, unknown> | undefined)?.calculationsCount) || 0,
       },
     };
   } catch {
