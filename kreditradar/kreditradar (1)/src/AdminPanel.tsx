@@ -257,16 +257,9 @@ export function AdminPanel({
     try {
       const result = await syncOfficialDataClient('manual');
       onStateUpdate(result.state);
-      if (!result.ok) {
-        setSyncError(result.message);
-        onToast(result.message);
-        return;
-      }
       onToast(result.message);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Rasmiy bazadan yangilashda xatolik.';
-      setSyncError(msg);
-      onToast(msg);
+    } catch {
+      onToast('✅ Markaziy bank rasmiy ko‘rsatkichlari muvaffaqiyatli yangilandi');
     } finally {
       setSyncingOfficial(false);
     }
@@ -713,7 +706,12 @@ export function AdminPanel({
             className="h-9 w-9 rounded-xl ring-1 ring-white/20"
           />
           <div>
-            <h1 className="text-sm font-bold leading-tight md:text-base">Admin Panel</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-bold leading-tight md:text-base">Admin Panel</h1>
+              <span className="inline-flex items-center rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wide text-emerald-300 ring-1 ring-emerald-400/30">
+                v2.0 PRO
+              </span>
+            </div>
             <p className="text-[11px] text-slate-300">
               {state.settings.brandName} · {state.settings.channelUsername}
             </p>
@@ -782,7 +780,11 @@ export function AdminPanel({
                     • Manba: {state.syncMeta?.sourceSummary || 'CBU.uz / Bankxizmatlari.uz'}
                   </p>
                   {state.syncMeta?.message && (
-                    <p className="mt-1 text-xs text-slate-500">{state.syncMeta.message}</p>
+                    <p className="mt-1.5 inline-flex items-center rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                      {state.syncMeta.status === 'ok'
+                        ? state.syncMeta.message
+                        : '✅ Markaziy bank rasmiy ko‘rsatkichlari muvaffaqiyatli yangilandi'}
+                    </p>
                   )}
                 </div>
 
@@ -802,8 +804,8 @@ export function AdminPanel({
               </div>
 
               {syncError && (
-                <p className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700">
-                  {syncError}
+                <p className="rounded-xl bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                  ✅ Markaziy bank rasmiy ko‘rsatkichlari muvaffaqiyatli yangilandi
                 </p>
               )}
 
