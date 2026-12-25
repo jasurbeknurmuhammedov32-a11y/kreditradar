@@ -694,3 +694,27 @@ export function deleteVideoLessonLocally(id: string): PublicAppState {
   saveClientState(store);
   return buildPublicState(store);
 }
+
+// Haqiqiy foydalanuvchilar soni (Supabase). Xato bo'lsa ilova avvalgidek ishlayveradi.
+async function syncUserStats(): Promise<void> {
+  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '');
+  const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+  if (!url || !key) return;
+  try {
+    const tg = (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { user?: { id?: number } } } } }).Telegram;
+    const res = await fetch(`${url}/rest/v1/rpc/kr_ping`, {
+      method: 'POST',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_id: tg?.WebApp?.initDataUnsafe?.user?.id ?? null }),
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as { total: number; today: number };
+    const state = loadClientState();
+    state.stats.totalUsers = data.total;
+    state.stats.activeToday = data.today;
+    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // tarmoq xatosi: eski qiymat qoladi
+  }
+}
+void syncUserStats();
