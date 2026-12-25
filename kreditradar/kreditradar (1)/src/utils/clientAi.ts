@@ -980,7 +980,7 @@ export async function publishToTelegramClient(params: {
       [
         {
           text: (params.buttonLabel || '🧭 KreditRadar ilovasini ochish').trim().slice(0, 48),
-          url: 'https://t.me',
+          url: 'https://t.me/kredit_radar_bot/app',
         },
       ],
     ],
