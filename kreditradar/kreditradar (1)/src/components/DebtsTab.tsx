@@ -1,8 +1,18 @@
 import { Bell, Camera, Loader2, Plus, Trash2, Wallet, X } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { UserDebt } from '../types.ts';
-import { scanScheduleOcrClient } from '../utils/clientAi.ts';
+import { scanScheduleOcrClient, sendTelegramReminderClient } from '../utils/clientAi.ts';
 import { formatPercent, formatSom } from '../utils/finance.ts';
+
+interface TelegramWebAppGlobal {
+  Telegram?: {
+    WebApp?: {
+      initDataUnsafe?: {
+        user?: { id?: number; first_name?: string };
+      };
+    };
+  };
+}
 
 const STORAGE_KEY = 'kreditradar_user_debts_v1';
 
@@ -26,6 +36,10 @@ export function DebtsTab({ onToast }: DebtsTabProps) {
   const [showForm, setShowForm] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrError, setOcrError] = useState('');
+  const [reminderLoading, setReminderLoading] = useState(false);
+  const [reminderNotice, setReminderNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null,
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Form fields
@@ -159,6 +173,45 @@ export function DebtsTab({ onToast }: DebtsTabProps) {
     );
   };
 
+  const handleSendTestReminder = async () => {
+    setReminderNotice(null);
+    const tgUser = (window as unknown as TelegramWebAppGlobal).Telegram?.WebApp?.initDataUnsafe?.user;
+    if (!tgUser?.id) {
+      const msg =
+        'Telegram foydalanuvchi ID aniqlanmadi. Eslatma olish uchun KreditRadar ilovasini Telegram Mini App ichidan oching.';
+      setReminderNotice({ kind: 'err', text: msg });
+      onToast(msg);
+      return;
+    }
+
+    setReminderLoading(true);
+    try {
+      const activeSummary =
+        debts.length > 0
+          ? debts
+              .slice(0, 5)
+              .map(
+                (d, idx) =>
+                  `${idx + 1}) ${d.title} (${d.lenderName}): ${formatSom(d.monthlyPayment)} — har oyning ${d.paymentDay}-kuni`,
+              )
+              .join('\n')
+          : 'Hozircha faol qarzlar ro‘yxatga kiritilmagan.';
+
+      const text = `🔔 KreditRadar — To‘lov eslatmalari yoqildi!\n\nAssalomu alaykum${tgUser.first_name ? `, ${tgUser.first_name}` : ''}!\nFaol qarzlaringiz: ${debts.length} ta\nOylik jami yuk: ${formatSom(summary.totalMonthly)}\n\n${activeSummary}\n\nTo‘lov kunidan oldin o‘z vaqtida eslatib boramiz.`;
+
+      await sendTelegramReminderClient({ userId: tgUser.id, message: text });
+      const okMsg = 'Sinov eslatma xabari Telegram botingizga yuborildi!';
+      setReminderNotice({ kind: 'ok', text: okMsg });
+      onToast(okMsg);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Telegram xabar yuborib bo‘lmadi.';
+      setReminderNotice({ kind: 'err', text: errMsg });
+      onToast(errMsg);
+    } finally {
+      setReminderLoading(false);
+    }
+  };
+
   const removeDebt = (id: string) => {
     setDebts((prev) => prev.filter((d) => d.id !== id));
     onToast('Qarz o‘chirildi.');
@@ -223,7 +276,37 @@ export function DebtsTab({ onToast }: DebtsTabProps) {
             {ocrLoading ? 'Jadval o‘qilmoqda...' : 'Qog‘oz grafikni rasmga olib kiritish (OCR)'}
           </span>
         </button>
+
+        <button
+          type="button"
+          disabled={reminderLoading}
+          onClick={handleSendTestReminder}
+          className="inline-flex h-12 items-center gap-2 rounded-xl bg-[#1E3A8A] px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0F172A] disabled:opacity-60"
+        >
+          {reminderLoading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Bell className="h-4 w-4" />
+          )}
+          <span>
+            {reminderLoading
+              ? 'Xabar yuborilmoqda...'
+              : 'Eslatmalarni yoqish / Sinov xabari yuborish'}
+          </span>
+        </button>
       </div>
+
+      {reminderNotice && (
+        <div
+          className={`rounded-xl px-4 py-3 text-xs font-medium ${
+            reminderNotice.kind === 'ok'
+              ? 'bg-emerald-50 text-emerald-800'
+              : 'bg-amber-50 text-amber-800'
+          }`}
+        >
+          {reminderNotice.text}
+        </div>
+      )}
 
       {ocrError && (
         <div className="rounded-xl bg-red-50 px-4 py-3 text-xs font-medium text-red-700">

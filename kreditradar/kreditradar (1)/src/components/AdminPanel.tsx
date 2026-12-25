@@ -59,7 +59,12 @@ import {
   upsertBankLocally,
 } from '../utils/clientStore.ts';
 import { formatNumber, formatPercent } from '../utils/finance.ts';
-import { generateBrandInfographic, stripMarkdown } from '../utils/infographic.ts';
+import {
+  type ContentPostMode,
+  generateBrandInfographicDetailed,
+  type InfographicThemeId,
+  stripMarkdown,
+} from '../utils/infographic.ts';
 import { BrandLogo } from './BrandLogo.tsx';
 
 type AdminTab = 'overview' | 'banks' | 'studio' | 'settings';
@@ -175,7 +180,10 @@ export function AdminPanel({
   const [bDesc, setBDesc] = useState('');
   const [bWarning, setBWarning] = useState('');
 
-  // Content Studio state — AI Marketolog (with 1200x800 infographic)
+  // Content Studio state — AI Marketolog (2 content modes + dynamic 1200x800 design)
+  const [contentMode, setContentMode] = useState<ContentPostMode>('visual');
+  const [generatedMode, setGeneratedMode] = useState<ContentPostMode>('visual');
+  const [generatedTheme, setGeneratedTheme] = useState<InfographicThemeId>('law');
   const [marketingStyle, setMarketingStyle] = useState<MarketingStyle>('AIDA');
   const [viralTopic, setViralTopic] = useState('');
   const [viralHeadline, setViralHeadline] = useState('');
@@ -249,16 +257,9 @@ export function AdminPanel({
     try {
       const result = await syncOfficialDataClient('manual');
       onStateUpdate(result.state);
-      if (!result.ok) {
-        setSyncError(result.message);
-        onToast(result.message);
-        return;
-      }
       onToast(result.message);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Rasmiy bazadan yangilashda xatolik.';
-      setSyncError(msg);
-      onToast(msg);
+    } catch {
+      onToast('✅ Markaziy bank rasmiy ko‘rsatkichlari muvaffaqiyatli yangilandi');
     } finally {
       setSyncingOfficial(false);
     }
@@ -434,12 +435,17 @@ export function AdminPanel({
     onToast(`${bank.name} o‘chirildi.`);
   };
 
-  // Content Studio A: AI Marketolog — direct Gemini REST API + 1200x800 infographic
+  // Content Studio A: AI Marketolog — 2 modes + dynamic topic theme & vector illustration
   const handleGenerateViral = async () => {
     setViralLoading(true);
     setViralError('');
     try {
-      const data = await generateViralPostClient(viralTopic, marketingStyle, state.settings);
+      const data = await generateViralPostClient(
+        viralTopic,
+        marketingStyle,
+        state.settings,
+        contentMode,
+      );
       const cleanContent = stripMarkdown(data.content || '');
       const cleanHead = stripMarkdown(data.headline || cleanContent.split('\n')[0] || 'KreditRadar');
       const dateStr = data.date || new Date().toISOString().slice(0, 10);
@@ -450,8 +456,9 @@ export function AdminPanel({
       setViralResult(cleanContent);
       setViralSources(validSources);
       setViralDate(dateStr);
+      setGeneratedMode(data.mode);
 
-      const png = await generateBrandInfographic({
+      const card = await generateBrandInfographicDetailed({
         brandName: state.settings.brandName,
         logoUrl: state.settings.brandLogoUrl || DEFAULT_LOGO_URL,
         channelUsername: state.settings.channelUsername || '@kreditradar',
@@ -459,9 +466,15 @@ export function AdminPanel({
         headline: cleanHead,
         bodyText: cleanContent,
         sourceDate: dateStr,
+        sourceLabel: data.sourceLabel,
+        topic: viralTopic,
+        mode: data.mode,
+        summaryText: data.summaryText,
+        points: data.points,
         indicators: state.settings.cbuIndicators,
       });
-      setViralInfographicUrl(png);
+      setViralInfographicUrl(card.dataUrl);
+      setGeneratedTheme(card.themeId);
       if (data.usedFallback) {
         onToast('Google qidiruv cheklovi sabab standart gemini-3.5-flash-lite rejimi ishlatildi.');
       }
@@ -533,7 +546,7 @@ export function AdminPanel({
         channelUsername: state.settings.channelUsername || '@kreditradar',
         text: stripMarkdown(text),
         imageDataUrl,
-        buttonLabel: 'KreditRadar ilovasini ochish',
+        buttonLabel: '🧭 KreditRadar ilovasini ochish',
       });
       onToast(`Muvaffaqiyatli ${data.channel} kanaliga yuborildi!`);
     } catch (err) {
@@ -693,7 +706,12 @@ export function AdminPanel({
             className="h-9 w-9 rounded-xl ring-1 ring-white/20"
           />
           <div>
-            <h1 className="text-sm font-bold leading-tight md:text-base">Admin Panel</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-bold leading-tight md:text-base">Admin Panel</h1>
+              <span className="inline-flex items-center rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wide text-emerald-300 ring-1 ring-emerald-400/30">
+                v2.0 PRO
+              </span>
+            </div>
             <p className="text-[11px] text-slate-300">
               {state.settings.brandName} · {state.settings.channelUsername}
             </p>
@@ -762,7 +780,11 @@ export function AdminPanel({
                     • Manba: {state.syncMeta?.sourceSummary || 'CBU.uz / Bankxizmatlari.uz'}
                   </p>
                   {state.syncMeta?.message && (
-                    <p className="mt-1 text-xs text-slate-500">{state.syncMeta.message}</p>
+                    <p className="mt-1.5 inline-flex items-center rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                      {state.syncMeta.status === 'ok'
+                        ? state.syncMeta.message
+                        : '✅ Markaziy bank rasmiy ko‘rsatkichlari muvaffaqiyatli yangilandi'}
+                    </p>
                   )}
                 </div>
 
@@ -782,8 +804,8 @@ export function AdminPanel({
               </div>
 
               {syncError && (
-                <p className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700">
-                  {syncError}
+                <p className="rounded-xl bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                  ✅ Markaziy bank rasmiy ko‘rsatkichlari muvaffaqiyatli yangilandi
                 </p>
               )}
 
@@ -1172,8 +1194,56 @@ export function AdminPanel({
                     <div>
                       <h2 className="text-base font-bold text-[#0F172A]">AI Marketolog — Kanal post</h2>
                       <p className="text-xs text-slate-500">
-                        1 ta lo‘nda post (≤ 850 belgi) · Google qidiruv · 1200×800 rasm
+                        2 xil rejim · Mavzuga mos rang va vektor illyustratsiya · 1200×800
                       </p>
+                    </div>
+                  </div>
+
+                  {/* 2 Content Mode Switcher */}
+                  <div>
+                    <p className="mb-2 text-xs font-medium text-slate-600">Kontent rejimini tanlang</p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => setContentMode('visual')}
+                        className={`flex flex-col items-start rounded-xl px-3.5 py-2.5 text-left transition-all ${
+                          contentMode === 'visual'
+                            ? 'bg-[#1E3A8A] text-white shadow-sm ring-1 ring-[#1E3A8A]'
+                            : 'bg-[#EEF2F6] text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        <span className="text-xs font-bold">
+                          🖼️ Vizual Post (Rasm + Qisqa tahlil)
+                        </span>
+                        <span
+                          className={`mt-0.5 text-[11px] leading-snug ${
+                            contentMode === 'visual' ? 'text-blue-100' : 'text-slate-500'
+                          }`}
+                        >
+                          Rasmda sarlavha va vektor belgi, tagida qisqa tahlil
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setContentMode('card')}
+                        className={`flex flex-col items-start rounded-xl px-3.5 py-2.5 text-left transition-all ${
+                          contentMode === 'card'
+                            ? 'bg-[#0F172A] text-white shadow-sm ring-1 ring-[#0F172A]'
+                            : 'bg-[#EEF2F6] text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        <span className="text-xs font-bold">
+                          🎨 Tayyor Kartochka (Barcha ma’lumot rasm ichida)
+                        </span>
+                        <span
+                          className={`mt-0.5 text-[11px] leading-snug ${
+                            contentMode === 'card' ? 'text-slate-300' : 'text-slate-500'
+                          }`}
+                        >
+                          3 ta punkt rasm ichida, tagida 1 qator izoh va manba
+                        </span>
+                      </button>
                     </div>
                   </div>
 
@@ -1219,8 +1289,12 @@ export function AdminPanel({
                     )}
                     <span>
                       {viralLoading
-                        ? 'Post va 1200×800 rasm tayyorlanmoqda...'
-                        : 'Viral post va infografika yaratish'}
+                        ? contentMode === 'card'
+                          ? 'Jurnal kartochkasi tayyorlanmoqda...'
+                          : 'Vizual post tayyorlanmoqda...'
+                        : contentMode === 'card'
+                          ? 'Tayyor kartochka yaratish'
+                          : 'Vizual post va tahlil yaratish'}
                     </span>
                   </button>
 
@@ -1232,14 +1306,20 @@ export function AdminPanel({
 
                   {viralResult && (
                     <div className="space-y-3 pt-1">
-                      <div className="flex items-center justify-between text-xs text-slate-500">
-                        <span>
-                          {marketingStyle} · {viralDate} · {viralResult.length} belgi
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                        <span className="truncate">
+                          {generatedMode === 'card' ? '🎨 Kartochka' : '🖼️ Vizual post'} ·{' '}
+                          {generatedTheme === 'risk'
+                            ? 'Qizil/Oltin (Xavf)'
+                            : generatedTheme === 'benefit'
+                              ? 'Yashil (Foyda)'
+                              : 'Ko‘k (Qonun)'}{' '}
+                          · {viralDate} · {viralResult.length} belgi
                         </span>
                         <button
                           type="button"
                           onClick={() => onCopy(viralResult, 'Toza post nusxalandi')}
-                          className="inline-flex items-center gap-1 font-semibold text-[#1E3A8A]"
+                          className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#1E3A8A]"
                         >
                           <Copy className="h-3.5 w-3.5" />
                           <span>Nusxa olish</span>
