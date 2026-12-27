@@ -1,13 +1,16 @@
 import type { CbuIndicators } from '../types.ts';
 
 export type ContentPostMode = 'visual' | 'card';
-export type InfographicThemeId = 'risk' | 'benefit' | 'law';
+export type InfographicThemeId = 'emerald' | 'navy' | 'amber' | 'crimson' | 'purple';
+export type LayoutVariantId = 'split' | 'editorial' | 'spotlight';
 export type IllustrationId =
   | 'shieldAlert'
   | 'scales'
   | 'coinsGrowth'
   | 'bankBuilding'
-  | 'warningDocument';
+  | 'warningDocument'
+  | 'qaBubble'
+  | 'calculatorBars';
 
 /**
  * Strips all Markdown syntax (###, **, *, __, ---, backticks, blockquotes)
@@ -166,40 +169,40 @@ interface ThemePalette {
 }
 
 const THEMES: Record<InfographicThemeId, ThemePalette> = {
-  risk: {
-    id: 'risk',
-    bgStops: ['#1A060B', '#3B0A14', '#7C1D16'],
-    glowColor: 'rgba(245, 158, 11, 0.34)',
-    secondaryGlow: 'rgba(239, 68, 68, 0.24)',
-    accent: '#F59E0B',
-    accentSoft: 'rgba(245, 158, 11, 0.16)',
-    accentText: '#FDE68A',
-    badgeBg: 'rgba(245, 158, 11, 0.2)',
-    badgeBorder: 'rgba(253, 224, 71, 0.5)',
-    badgeText: '#FEF08A',
-    cardBg: 'rgba(255, 251, 245, 0.97)',
-    cardBorder: 'rgba(251, 191, 36, 0.32)',
-    numBg: '#7F1D1D',
-    numText: '#FEF08A',
-    divider: '#D97706',
-    metaText: '#FECACA',
-    sourceText: '#FDE68A',
-    taglineText: '#FCD34D',
-    lineColor: 'rgba(253, 224, 71, 0.08)',
+  crimson: {
+    id: 'crimson',
+    bgStops: ['#1A060B', '#450A14', '#881337'],
+    glowColor: 'rgba(251, 146, 60, 0.34)',
+    secondaryGlow: 'rgba(239, 68, 68, 0.28)',
+    accent: '#FB923C',
+    accentSoft: 'rgba(251, 146, 60, 0.18)',
+    accentText: '#FED7AA',
+    badgeBg: 'rgba(249, 115, 22, 0.22)',
+    badgeBorder: 'rgba(253, 186, 116, 0.5)',
+    badgeText: '#FFEDD5',
+    cardBg: 'rgba(255, 251, 247, 0.97)',
+    cardBorder: 'rgba(251, 146, 60, 0.34)',
+    numBg: '#881337',
+    numText: '#FED7AA',
+    divider: '#EA580C',
+    metaText: '#FECDD3',
+    sourceText: '#FED7AA',
+    taglineText: '#FDBA74',
+    lineColor: 'rgba(254, 215, 170, 0.08)',
     label: 'OGOHLANTIRISH',
   },
-  benefit: {
-    id: 'benefit',
-    bgStops: ['#032018', '#064E3B', '#047857'],
-    glowColor: 'rgba(52, 211, 153, 0.32)',
-    secondaryGlow: 'rgba(16, 185, 129, 0.22)',
+  emerald: {
+    id: 'emerald',
+    bgStops: ['#022017', '#064E3B', '#047857'],
+    glowColor: 'rgba(52, 211, 153, 0.34)',
+    secondaryGlow: 'rgba(16, 185, 129, 0.24)',
     accent: '#34D399',
     accentSoft: 'rgba(52, 211, 153, 0.18)',
     accentText: '#A7F3D0',
     badgeBg: 'rgba(16, 185, 129, 0.22)',
     badgeBorder: 'rgba(110, 231, 183, 0.5)',
-    badgeText: '#A7F3D0',
-    cardBg: 'rgba(248, 255, 252, 0.97)',
+    badgeText: '#D1FAE5',
+    cardBg: 'rgba(246, 255, 251, 0.97)',
     cardBorder: 'rgba(52, 211, 153, 0.32)',
     numBg: '#065F46',
     numText: '#A7F3D0',
@@ -210,17 +213,17 @@ const THEMES: Record<InfographicThemeId, ThemePalette> = {
     lineColor: 'rgba(167, 243, 208, 0.08)',
     label: 'FOYDALI TAVSIYA',
   },
-  law: {
-    id: 'law',
-    bgStops: ['#091020', '#0F172A', '#1E3A8A'],
+  navy: {
+    id: 'navy',
+    bgStops: ['#081020', '#0F172A', '#1E3A8A'],
     glowColor: 'rgba(59, 130, 246, 0.34)',
-    secondaryGlow: 'rgba(99, 102, 241, 0.22)',
+    secondaryGlow: 'rgba(14, 165, 233, 0.22)',
     accent: '#60A5FA',
     accentSoft: 'rgba(96, 165, 250, 0.16)',
     accentText: '#BFDBFE',
     badgeBg: 'rgba(59, 130, 246, 0.22)',
     badgeBorder: 'rgba(147, 197, 253, 0.5)',
-    badgeText: '#BFDBFE',
+    badgeText: '#DBEAFE',
     cardBg: 'rgba(255, 255, 255, 0.97)',
     cardBorder: 'rgba(147, 197, 253, 0.35)',
     numBg: '#1E3A8A',
@@ -232,61 +235,119 @@ const THEMES: Record<InfographicThemeId, ThemePalette> = {
     lineColor: 'rgba(255, 255, 255, 0.07)',
     label: 'HUQUQIY TAHLIL',
   },
+  amber: {
+    id: 'amber',
+    bgStops: ['#1C1104', '#452006', '#92400E'],
+    glowColor: 'rgba(251, 191, 36, 0.36)',
+    secondaryGlow: 'rgba(245, 158, 11, 0.22)',
+    accent: '#FBBF24',
+    accentSoft: 'rgba(251, 191, 36, 0.18)',
+    accentText: '#FEF08A',
+    badgeBg: 'rgba(245, 158, 11, 0.24)',
+    badgeBorder: 'rgba(253, 224, 71, 0.52)',
+    badgeText: '#FEF9C3',
+    cardBg: 'rgba(255, 253, 245, 0.97)',
+    cardBorder: 'rgba(245, 158, 11, 0.34)',
+    numBg: '#92400E',
+    numText: '#FEF08A',
+    divider: '#D97706',
+    metaText: '#FDE68A',
+    sourceText: '#FEF08A',
+    taglineText: '#FCD34D',
+    lineColor: 'rgba(253, 224, 71, 0.08)',
+    label: 'SAVOL VA JAVOB',
+  },
+  purple: {
+    id: 'purple',
+    bgStops: ['#140826', '#2E1065', '#5B21B6'],
+    glowColor: 'rgba(167, 139, 250, 0.36)',
+    secondaryGlow: 'rgba(192, 132, 252, 0.24)',
+    accent: '#C084FC',
+    accentSoft: 'rgba(192, 132, 252, 0.18)',
+    accentText: '#E9D5FF',
+    badgeBg: 'rgba(168, 85, 247, 0.24)',
+    badgeBorder: 'rgba(216, 180, 254, 0.52)',
+    badgeText: '#F3E8FF',
+    cardBg: 'rgba(252, 250, 255, 0.97)',
+    cardBorder: 'rgba(192, 132, 252, 0.34)',
+    numBg: '#4C1D95',
+    numText: '#E9D5FF',
+    divider: '#7C3AED',
+    metaText: '#DDD6FE',
+    sourceText: '#E9D5FF',
+    taglineText: '#C4B5FD',
+    lineColor: 'rgba(233, 213, 255, 0.08)',
+    label: 'TAHLIL VA FAKT',
+  },
 };
 
-function detectThemeAndIllustration(
+function detectDesignSpec(
+  styleLabel: string,
   topic: string,
   headline: string,
   body: string,
-): { themeId: InfographicThemeId; illustration: IllustrationId } {
+): { themeId: InfographicThemeId; illustration: IllustrationId; layout: LayoutVariantId } {
+  const styleLower = styleLabel.toLowerCase();
   const combined = `${topic} ${headline} ${body}`.toLowerCase();
+  const seed = hashSeed(`${styleLabel}|${topic}|${headline}`);
 
+  // 1) Determine palette using BOTH selected style and topic keywords
   const riskScore = (
     combined.match(
-      /xavf|firib|aldov|kollektor|jarima|penya|sud|blok|musodara|alkash|spirt|mast|ichkilik|qarz|muammoli|npl|kafil|tuzoq|yashirin|komissiya|sir|taqiq|zarar|inqiroz|xato|aldang|qismat|shartnoma buz|bosh tort/g,
+      /xavf|firib|aldov|kollektor|jarima|penya|sud|blok|musodara|alkash|spirt|mast|ichkilik|muammoli|npl|kafil|tuzoq|yashirin|komissiya|taqiq|zarar|inqiroz|xato|aldang/g,
     ) || []
   ).length;
-
   const benefitScore = (
     combined.match(
-      /foyda|tejash|teja|subsidiya|imtiyoz|chegirma|omonat|jamg|depozit|daromad|cashback|keshbek|arzon|qulay|yutuq|foizsiz|reja|byudjet|qaytar|talim|ta'lim|yoshlar|startap|investitsiya|daromad/g,
+      /foyda|tejash|teja|subsidiya|imtiyoz|chegirma|omonat|jamg|depozit|daromad|cashback|keshbek|arzon|qulay|yutuq|foizsiz|reja|byudjet|qaytar|ta'lim|talim|yoshlar/g,
     ) || []
   ).length;
+  const qaScore = (styleLower.includes('savol') || styleLower.includes('q&a') ? 4 : 0) +
+    (headline.includes('?') ? 1 : 0);
 
-  const lawScore = (
-    combined.match(
-      /qonun|kodeks|modda|huquq|lex\.uz|cbu|markaziy bank|farmon|qaror|ariza|shikoyat|rasmiy|litsenziya|konstitutsiya|fuqarolik|iste’molchi|iste'molchi|majburiyat|nizom/g,
-    ) || []
-  ).length;
-
-  let themeId: InfographicThemeId = 'law';
-  if (riskScore > benefitScore && riskScore >= lawScore && riskScore > 0) {
-    themeId = 'risk';
-  } else if (benefitScore > riskScore && benefitScore >= lawScore && benefitScore > 0) {
-    themeId = 'benefit';
-  } else if (lawScore > 0) {
-    themeId = 'law';
-  } else if (riskScore > 0) {
-    themeId = 'risk';
+  let themeId: InfographicThemeId = 'navy';
+  if (styleLower.includes('statistika') || styleLower.includes('afsona')) {
+    themeId = 'purple';
+  } else if (styleLower.includes('savol') || styleLower.includes('q&a')) {
+    themeId = 'amber';
+  } else if (styleLower.includes('og‘riq') || styleLower.includes("og'riq") || riskScore >= 2) {
+    themeId = 'crimson';
+  } else if (styleLower.includes('chek-list') || benefitScore >= 2) {
+    themeId = 'emerald';
+  } else if (riskScore > benefitScore && riskScore > 0) {
+    themeId = 'crimson';
+  } else if (benefitScore > riskScore && benefitScore > 0) {
+    themeId = 'emerald';
+  } else if (qaScore >= 3) {
+    themeId = 'amber';
+  } else {
+    const cycle: InfographicThemeId[] = ['navy', 'emerald', 'purple', 'amber', 'crimson'];
+    themeId = cycle[seed % cycle.length];
   }
 
-  // Pick a topic-matched vector illustration
+  // 2) Pick topic/style-matched vector illustration
   let illustration: IllustrationId = 'scales';
-  if (/alkash|spirt|mast|shartnoma|tuzoq|yashirin|komissiya|nasiya|hujjat|izoh/.test(combined)) {
+  if (styleLower.includes('savol') || styleLower.includes('q&a')) {
+    illustration = 'qaBubble';
+  } else if (styleLower.includes('statistika') || /foiz|hisob|kalkul|raqam|mln|trln/.test(combined)) {
+    illustration = themeId === 'emerald' ? 'coinsGrowth' : 'calculatorBars';
+  } else if (/shartnoma|tuzoq|yashirin|komissiya|nasiya|hujjat|alkash|spirt/.test(combined)) {
     illustration = 'warningDocument';
   } else if (/firib|aldov|kollektor|xavf|kafil|jarima|penya|blok|musodara/.test(combined)) {
     illustration = 'shieldAlert';
-  } else if (/foyda|tejash|omonat|jamg|depozit|subsidiya|cashback|keshbek|daromad|byudjet|imtiyoz/.test(combined)) {
+  } else if (/foyda|tejash|omonat|jamg|depozit|subsidiya|cashback|daromad|byudjet/.test(combined)) {
     illustration = 'coinsGrowth';
   } else if (/qonun|kodeks|modda|sud|huquq|shikoyat|ariza|lex/.test(combined)) {
     illustration = 'scales';
-  } else if (/bank|ipoteka|avtokredit|mikroqarz|kredit|stavka|foiz/.test(combined)) {
-    illustration = themeId === 'risk' ? 'shieldAlert' : themeId === 'benefit' ? 'coinsGrowth' : 'bankBuilding';
-  } else {
-    illustration = themeId === 'risk' ? 'shieldAlert' : themeId === 'benefit' ? 'coinsGrowth' : 'scales';
+  } else if (/bank|ipoteka|avtokredit|mikroqarz|kredit|stavka/.test(combined)) {
+    illustration = 'bankBuilding';
   }
 
-  return { themeId, illustration };
+  // 3) Rotate visual layout composition so cards never look identical
+  const layouts: LayoutVariantId[] = ['split', 'editorial', 'spotlight'];
+  const layout = layouts[seed % layouts.length];
+
+  return { themeId, illustration, layout };
 }
 
 function drawVectorIllustration(
@@ -328,7 +389,6 @@ function drawVectorIllustration(
   ctx.globalAlpha = 1;
 
   if (kind === 'shieldAlert') {
-    // Bold shield outline
     ctx.beginPath();
     ctx.moveTo(0, -68);
     ctx.lineTo(54, -46);
@@ -344,7 +404,6 @@ function drawVectorIllustration(
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // Inner exclamation mark
     ctx.strokeStyle = accent;
     ctx.lineWidth = 11;
     ctx.lineCap = 'round';
@@ -357,8 +416,62 @@ function drawVectorIllustration(
     ctx.beginPath();
     ctx.arc(0, 38, 7.5, 0, Math.PI * 2);
     ctx.fill();
+  } else if (kind === 'qaBubble') {
+    // Primary speech bubble
+    drawRoundedRect(ctx, -64, -56, 108, 82, 22);
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    ctx.fill();
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // Big question mark inside
+    ctx.fillStyle = accent;
+    ctx.font = '800 58px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', -10, -14);
+
+    // Reply bubble bottom-right
+    drawRoundedRect(ctx, -18, 8, 84, 58, 18);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Checkmark inside reply bubble
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(6, 37);
+    ctx.lineTo(20, 50);
+    ctx.lineTo(44, 24);
+    ctx.stroke();
+  } else if (kind === 'calculatorBars') {
+    drawRoundedRect(ctx, -56, -64, 112, 128, 16);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fill();
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // Screen
+    drawRoundedRect(ctx, -40, -48, 80, 32, 8);
+    ctx.fillStyle = accent;
+    ctx.fill();
+
+    // Keys grid
+    ctx.fillStyle = highlight;
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        drawRoundedRect(ctx, -38 + c * 28, -2 + r * 20, 20, 13, 4);
+        ctx.fill();
+      }
+    }
   } else if (kind === 'scales') {
-    // Pillar & base
     ctx.strokeStyle = highlight;
     ctx.fillStyle = highlight;
     ctx.lineWidth = 7;
@@ -370,7 +483,6 @@ function drawVectorIllustration(
     drawRoundedRect(ctx, -40, 54, 80, 12, 6);
     ctx.fill();
 
-    // Crossbar
     ctx.strokeStyle = accent;
     ctx.lineWidth = 7;
     ctx.beginPath();
@@ -378,13 +490,11 @@ function drawVectorIllustration(
     ctx.lineTo(64, -38);
     ctx.stroke();
 
-    // Center pivot ring
     ctx.fillStyle = accent;
     ctx.beginPath();
     ctx.arc(0, -38, 9, 0, Math.PI * 2);
     ctx.fill();
 
-    // Left & right pans
     ctx.strokeStyle = highlight;
     ctx.lineWidth = 4;
     for (const side of [-1, 1]) {
@@ -404,7 +514,6 @@ function drawVectorIllustration(
       ctx.fill();
     }
   } else if (kind === 'coinsGrowth') {
-    // Ascending bars
     const bars = [
       { x: -58, h: 36 },
       { x: -24, h: 58 },
@@ -419,7 +528,6 @@ function drawVectorIllustration(
     });
     ctx.globalAlpha = 1;
 
-    // Upward trend arrow
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 7;
     ctx.lineCap = 'round';
@@ -437,7 +545,6 @@ function drawVectorIllustration(
     ctx.lineTo(54, -34);
     ctx.stroke();
 
-    // Accent coin circle top-left
     ctx.fillStyle = accent;
     ctx.beginPath();
     ctx.arc(-40, -44, 15, 0, Math.PI * 2);
@@ -446,7 +553,6 @@ function drawVectorIllustration(
     ctx.lineWidth = 2.5;
     ctx.stroke();
   } else if (kind === 'bankBuilding') {
-    // Triangular pediment
     ctx.beginPath();
     ctx.moveTo(0, -64);
     ctx.lineTo(68, -24);
@@ -458,14 +564,12 @@ function drawVectorIllustration(
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Columns
     ctx.fillStyle = highlight;
     for (const cxPos of [-46, -16, 16, 46]) {
       drawRoundedRect(ctx, cxPos - 8, -14, 16, 56, 4);
       ctx.fill();
     }
 
-    // Steps
     drawRoundedRect(ctx, -64, 44, 128, 12, 4);
     ctx.fillStyle = accent;
     ctx.fill();
@@ -473,7 +577,6 @@ function drawVectorIllustration(
     ctx.fillStyle = highlight;
     ctx.fill();
   } else {
-    // warningDocument — contract card with seal & caution badge
     drawRoundedRect(ctx, -50, -62, 92, 122, 12);
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
     ctx.fill();
@@ -481,7 +584,6 @@ function drawVectorIllustration(
     ctx.lineWidth = 5;
     ctx.stroke();
 
-    // Document lines
     ctx.strokeStyle = highlight;
     ctx.globalAlpha = 0.8;
     ctx.lineWidth = 5;
@@ -495,7 +597,6 @@ function drawVectorIllustration(
     }
     ctx.globalAlpha = 1;
 
-    // Corner warning circle badge
     ctx.fillStyle = accent;
     ctx.beginPath();
     ctx.arc(36, 40, 29, 0, Math.PI * 2);
@@ -577,12 +678,12 @@ export interface InfographicResult {
   dataUrl: string;
   themeId: InfographicThemeId;
   illustration: IllustrationId;
+  layout: LayoutVariantId;
 }
 
 /**
  * Generates a unique 1200x800 magazine-grade branded PNG card for AI Marketolog.
- * - mode === 'visual': Intriguing headline + large vector illustration (short analysis goes in caption).
- * - mode === 'card': All key info + 3 styled points drawn inside the card (caption stays 1 line + source).
+ * Varies palette (5 themes), layout composition (3 layouts), and vector icons per style & topic.
  */
 export async function generateBrandInfographicDetailed(
   opts: InfographicOptions,
@@ -595,58 +696,78 @@ export async function generateBrandInfographicDetailed(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    return { dataUrl: '', themeId: 'law', illustration: 'scales' };
+    return { dataUrl: '', themeId: 'navy', illustration: 'scales', layout: 'split' };
   }
 
-  const { themeId, illustration } = detectThemeAndIllustration(
+  const { themeId, illustration, layout } = detectDesignSpec(
+    opts.badgeLabel || '',
     opts.topic || '',
     opts.headline,
     opts.bodyText,
   );
   const theme = THEMES[themeId];
-  const seed = hashSeed(`${opts.topic || ''}|${opts.headline}`);
+  const seed = hashSeed(`${opts.badgeLabel}|${opts.topic || ''}|${opts.headline}`);
 
-  // Dynamic themed gradient background
-  const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+  // Dynamic gradient angle shifted by layout
+  const bgGrad =
+    layout === 'editorial'
+      ? ctx.createLinearGradient(0, height, width, 0)
+      : layout === 'spotlight'
+        ? ctx.createLinearGradient(width / 2, 0, width / 2, height)
+        : ctx.createLinearGradient(0, 0, width, height);
   bgGrad.addColorStop(0, theme.bgStops[0]);
   bgGrad.addColorStop(0.55, theme.bgStops[1]);
   bgGrad.addColorStop(1, theme.bgStops[2]);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // Primary & secondary radial glows shifted subtly by seed
-  const glowX = 960 + ((seed % 160) - 80);
-  const glowY = 200 + ((seed % 120) - 60);
-  const glow = ctx.createRadialGradient(glowX, glowY, 30, glowX, glowY, 520);
+  // Primary & secondary radial glows
+  const glowX = layout === 'editorial' ? 280 : layout === 'spotlight' ? 600 : 940;
+  const glowY = layout === 'spotlight' ? 300 : 220 + ((seed % 100) - 50);
+  const glow = ctx.createRadialGradient(glowX, glowY, 30, glowX, glowY, 540);
   glow.addColorStop(0, theme.glowColor);
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
 
-  const glow2 = ctx.createRadialGradient(140, 700, 20, 140, 700, 380);
+  const glow2 = ctx.createRadialGradient(width - glowX, 680, 20, width - glowX, 680, 420);
   glow2.addColorStop(0, theme.secondaryGlow);
   glow2.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = glow2;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle geometric editorial grid / radar rings
+  // Decorative background pattern varies by layout
   ctx.save();
   ctx.strokeStyle = theme.lineColor;
-  ctx.lineWidth = 2;
-  const ringCx = mode === 'visual' ? 915 : 1060;
-  const ringCy = mode === 'visual' ? 400 : 120;
-  for (const radius of [140, 220, 300, 390]) {
-    ctx.beginPath();
-    ctx.arc(ringCx, ringCy, radius, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = theme.lineColor;
-  for (let gx = 80; gx < width; gx += 120) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, height);
-    ctx.stroke();
+  if (layout === 'editorial') {
+    // Diagonal sleek stripes
+    ctx.lineWidth = 2;
+    for (let i = -height; i < width + height; i += 88) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i - 220, height);
+      ctx.stroke();
+    }
+  } else if (layout === 'spotlight') {
+    // Subtle dot matrix
+    ctx.fillStyle = theme.lineColor;
+    for (let gx = 48; gx < width; gx += 64) {
+      for (let gy = 48; gy < height; gy += 64) {
+        ctx.beginPath();
+        ctx.arc(gx, gy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else {
+    // Concentric radar rings + light grid
+    ctx.lineWidth = 2;
+    const ringCx = mode === 'visual' ? 915 : 1060;
+    const ringCy = mode === 'visual' ? 400 : 120;
+    for (const radius of [140, 220, 300, 390]) {
+      ctx.beginPath();
+      ctx.arc(ringCx, ringCy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 
@@ -676,12 +797,12 @@ export async function generateBrandInfographicDetailed(
 
   ctx.fillStyle = theme.metaText;
   ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(opts.channelUsername || '@kreditradar', 148, 106);
+  ctx.fillText(opts.channelUsername || '@kredit_radar', 148, 106);
 
   // Top-right badge pill
   ctx.font = '700 16px "Plus Jakarta Sans", sans-serif';
   const badgeText = `${theme.label} · ${opts.badgeLabel.toUpperCase()}`;
-  const badgeW = Math.min(420, ctx.measureText(badgeText).width + 44);
+  const badgeW = Math.min(440, ctx.measureText(badgeText).width + 44);
   drawRoundedRect(ctx, width - 64 - badgeW, 58, badgeW, 44, 22);
   ctx.fillStyle = theme.badgeBg;
   ctx.fill();
@@ -696,54 +817,123 @@ export async function generateBrandInfographicDetailed(
   const cleanTitle = stripMarkdown(opts.headline).slice(0, 120);
 
   if (mode === 'visual') {
-    // --- MODE 1: VIZUAL POST (ONLY intriguing headline + large vector illustration) ---
-    ctx.textAlign = 'left';
+    if (layout === 'editorial') {
+      // Illustration on LEFT, bold editorial headline on RIGHT
+      drawVectorIllustration(
+        ctx,
+        illustration,
+        265,
+        410,
+        320,
+        theme.accent,
+        theme.accentSoft,
+        theme.accentText,
+      );
 
-    // Thin vertical accent rule next to editorial headline
-    drawRoundedRect(ctx, 64, 206, 8, 250, 4);
-    ctx.fillStyle = theme.accent;
-    ctx.fill();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = theme.accentText;
+      ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('MUHIM TAHLIL', 490, 232);
 
-    // Small section tag
-    ctx.fillStyle = theme.accentText;
-    ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('MUHIM SAVOL VA TAHLIL', 94, 232);
+      drawRoundedRect(ctx, 490, 250, 96, 6, 3);
+      ctx.fillStyle = theme.accent;
+      ctx.fill();
 
-    // Big intriguing headline (max 4 lines, left column)
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 54px "Plus Jakarta Sans", sans-serif';
-    const headlineLines = wrapLines(ctx, cleanTitle, 610, 4);
-    let hy = 304;
-    for (const line of headlineLines) {
-      ctx.fillText(line, 94, hy);
-      hy += 66;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 52px "Plus Jakarta Sans", sans-serif';
+      const headlineLines = wrapLines(ctx, cleanTitle, 640, 4);
+      let hy = 318;
+      for (const line of headlineLines) {
+        ctx.fillText(line, 490, hy);
+        hy += 64;
+      }
+
+      const pillY = Math.max(hy + 22, 540);
+      drawRoundedRect(ctx, 490, pillY, 390, 52, 26);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('Batafsil tahlil — post ostida ↓', 520, pillY + 33);
+    } else if (layout === 'spotlight') {
+      // Centered spotlight emblem + bold centered headline below
+      drawVectorIllustration(
+        ctx,
+        illustration,
+        width / 2,
+        275,
+        220,
+        theme.accent,
+        theme.accentSoft,
+        theme.accentText,
+      );
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 50px "Plus Jakarta Sans", sans-serif';
+      const headlineLines = wrapLines(ctx, cleanTitle, width - 200, 3);
+      let hy = 456;
+      for (const line of headlineLines) {
+        ctx.fillText(line, width / 2, hy);
+        hy += 62;
+      }
+
+      const pillY = Math.min(Math.max(hy + 18, 560), 626);
+      drawRoundedRect(ctx, width / 2 - 200, pillY, 400, 50, 25);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fill();
+      ctx.strokeStyle = theme.badgeBorder;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 19px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('Raqamlar va tahlil — post ostida ↓', width / 2, pillY + 32);
+    } else {
+      // Classic split: Headline on LEFT, large vector illustration on RIGHT
+      ctx.textAlign = 'left';
+      drawRoundedRect(ctx, 64, 206, 8, 250, 4);
+      ctx.fillStyle = theme.accent;
+      ctx.fill();
+
+      ctx.fillStyle = theme.accentText;
+      ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('MUHIM SAVOL VA TAHLIL', 94, 232);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 54px "Plus Jakarta Sans", sans-serif';
+      const headlineLines = wrapLines(ctx, cleanTitle, 610, 4);
+      let hy = 304;
+      for (const line of headlineLines) {
+        ctx.fillText(line, 94, hy);
+        hy += 66;
+      }
+
+      const pillY = Math.max(hy + 22, 540);
+      drawRoundedRect(ctx, 94, pillY, 390, 52, 26);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('Batafsil tahlil — post ostida ↓', 124, pillY + 33);
+
+      drawVectorIllustration(
+        ctx,
+        illustration,
+        925,
+        406,
+        340,
+        theme.accent,
+        theme.accentSoft,
+        theme.accentText,
+      );
     }
-
-    // Subtle bottom prompt pill pointing down to caption
-    const pillY = Math.max(hy + 22, 540);
-    drawRoundedRect(ctx, 94, pillY, 390, 52, 26);
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('Batafsil tahlil — post ostida ↓', 124, pillY + 33);
-
-    // Large custom vector illustration on the right
-    drawVectorIllustration(
-      ctx,
-      illustration,
-      925,
-      406,
-      340,
-      theme.accent,
-      theme.accentSoft,
-      theme.accentText,
-    );
   } else {
     // --- MODE 2: TAYYOR KARTOCHKA (Full magazine card with headline + lead + 3 styled points) ---
     drawRoundedRect(ctx, 64, 140, width - 128, 566, 28);
@@ -761,15 +951,17 @@ export async function generateBrandInfographicDetailed(
     ctx.fillRect(64, 140, width - 128, 12);
     ctx.restore();
 
-    // Small decorative illustration inside card top-right corner
+    // Decorative illustration box inside card (switches side in editorial layout)
+    const illuBoxX = layout === 'editorial' ? 104 : width - 252;
+    const textStartX = layout === 'editorial' ? 286 : 104;
     ctx.save();
-    drawRoundedRect(ctx, width - 252, 174, 152, 152, 24);
+    drawRoundedRect(ctx, illuBoxX, 174, 152, 152, 24);
     ctx.fillStyle = theme.numBg;
     ctx.fill();
     drawVectorIllustration(
       ctx,
       illustration,
-      width - 176,
+      illuBoxX + 76,
       250,
       128,
       theme.accent,
@@ -778,14 +970,14 @@ export async function generateBrandInfographicDetailed(
     );
     ctx.restore();
 
-    // Magazine headline (left of illustration)
+    // Magazine headline
     ctx.textAlign = 'left';
     ctx.fillStyle = '#0F172A';
     ctx.font = '800 38px "Plus Jakarta Sans", sans-serif';
     const titleLines = wrapLines(ctx, cleanTitle, width - 392, 2);
     let y = 216;
     for (const line of titleLines) {
-      ctx.fillText(line, 104, y);
+      ctx.fillText(line, textStartX, y);
       y += 46;
     }
 
@@ -796,7 +988,7 @@ export async function generateBrandInfographicDetailed(
     ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
     let ly = y + 8;
     for (const line of leadLines) {
-      ctx.fillText(line, 104, ly);
+      ctx.fillText(line, textStartX, ly);
       ly += 30;
     }
 
@@ -821,7 +1013,6 @@ export async function generateBrandInfographicDetailed(
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Numbered badge
       drawRoundedRect(ctx, 122, ry + 18, 56, 56, 14);
       ctx.fillStyle = theme.numBg;
       ctx.fill();
@@ -832,7 +1023,6 @@ export async function generateBrandInfographicDetailed(
       ctx.textBaseline = 'middle';
       ctx.fillText(`0${idx + 1}`, 150, ry + 46);
 
-      // Point text (max 2 clean wrapped lines, zero clipping)
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
       ctx.fillStyle = '#0F172A';
@@ -867,6 +1057,7 @@ export async function generateBrandInfographicDetailed(
     dataUrl: canvas.toDataURL('image/png'),
     themeId,
     illustration,
+    layout,
   };
 }
 

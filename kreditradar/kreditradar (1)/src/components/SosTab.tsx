@@ -13,6 +13,7 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { COLLECTOR_SCRIPTS, SOS_CONTACTS } from '../data/protection.ts';
 import type { CollectorScript } from '../types.ts';
 import { addAppealLocally } from '../utils/clientStore.ts';
+import { openExternalLink } from './VideoCover.tsx';
 
 interface SosTabProps {
   customScripts: CollectorScript[];
@@ -49,10 +50,17 @@ export function SosTab({ customScripts, onCopy, onAppealSubmitted }: SosTabProps
     setFormStatus(null);
     setSubmitting(true);
     try {
+      const tgUserId = (
+        window as unknown as {
+          Telegram?: { WebApp?: { initDataUnsafe?: { user?: { id?: number | string } } } };
+        }
+      ).Telegram?.WebApp?.initDataUnsafe?.user?.id;
+
       const result = addAppealLocally({
         type: appealType,
         name,
         contact,
+        telegramId: tgUserId !== undefined ? String(tgUserId) : undefined,
         bankName: appealType === 'Kredit muammosi' ? bankName : '',
         message,
       });
@@ -131,15 +139,14 @@ export function SosTab({ customScripts, onCopy, onAppealSubmitted }: SosTabProps
                   <span className="font-mono tabular-nums">{item.phoneDisplay}</span>
                 </a>
               )}
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => openExternalLink(item.url)}
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#EEF2F6] px-4 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-slate-200"
               >
                 <ExternalLink className="h-3.5 w-3.5 text-[#1E3A8A]" />
                 <span>{item.urlLabel}</span>
-              </a>
+              </button>
             </div>
           </div>
         ))}

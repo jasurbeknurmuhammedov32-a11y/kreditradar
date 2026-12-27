@@ -17,7 +17,11 @@ import { ProtectionTab } from './components/ProtectionTab.tsx';
 import { SosTab } from './components/SosTab.tsx';
 import { type LoanType, type NavTab, type PublicAppState } from './types.ts';
 import { syncOfficialDataClient } from './utils/clientAi.ts';
-import { getPublicStateFromStorage, recordCalculationLocally } from './utils/clientStore.ts';
+import {
+  fetchVideoLessonsFromSupabase,
+  getPublicStateFromStorage,
+  recordCalculationLocally,
+} from './utils/clientStore.ts';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; Icon: typeof Building2 }> = [
   { id: 'banklar', label: 'Banklar', Icon: Building2 },
@@ -64,6 +68,19 @@ export default function App() {
 
   const fetchState = useCallback(() => {
     setAppState(getPublicStateFromStorage());
+  }, []);
+
+  // Fetch video lessons from Supabase public.video_lessons on load
+  useEffect(() => {
+    fetchVideoLessonsFromSupabase()
+      .then((res) => {
+        if (res.fromSupabase) {
+          setAppState(res.state);
+        }
+      })
+      .catch(() => {
+        // Keep local cache silently
+      });
   }, []);
 
   // Silently trigger 24-hour direct Gemini official auto-sync when app opens

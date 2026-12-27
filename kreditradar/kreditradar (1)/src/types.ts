@@ -1,4 +1,19 @@
-export type LoanType = 'Mikroqarz' | 'Avtokredit' | 'Ipoteka' | "Ta'lim";
+export const STANDARD_LOAN_TYPES = [
+  'Mikroqarz',
+  'Onlayn mikroqarz',
+  "Iste'mol krediti",
+  'Avtokredit',
+  'Ipoteka (birlamchi)',
+  'Ipoteka (ikkilamchi)',
+  "Ta'lim krediti",
+  'Yashil kredit',
+  'Overdraft',
+  'Tadbirkorlik',
+] as const;
+
+export type StandardLoanType = (typeof STANDARD_LOAN_TYPES)[number];
+
+export type LoanType = StandardLoanType | (string & {});
 
 export type OrgType = 'Bank' | 'MMT';
 
@@ -13,7 +28,10 @@ export type MarketingStyle =
   | "Og'riq va Yechim"
   | 'Hayratlanarli Statistika'
   | 'Afsona vs Haqiqat'
-  | 'Tezkor Chek-list';
+  | 'Tezkor Chek-list'
+  | 'Savol-Javob (Q&A)';
+
+export type CoverTemplateId = 'protection' | 'secrets' | 'analysis' | 'warning';
 
 export const DEFAULT_LOGO_URL = '/assets/aistudio/image_52383250_460af1af.jpg';
 
@@ -25,6 +43,20 @@ export interface GroundedSource {
   title?: string;
 }
 
+export interface LoanProduct {
+  id: string;
+  name: string;
+  category: LoanType;
+  minRate: number;
+  maxRate?: number;
+  maxAmountMln: number;
+  maxTermMonths: number;
+  graceMonths?: number;
+  downPaymentPct?: number;
+  eligibility: string;
+  sourceNote?: string;
+}
+
 export interface BankOffer {
   id: string;
   name: string;
@@ -33,6 +65,7 @@ export interface BankOffer {
   accentColor: string;
   categories: LoanType[];
   rates: Partial<Record<LoanType, number>>; // min annual % rate per loan type
+  products?: LoanProduct[]; // all active retail loan products with ranges & eligibility
   minRate: number; // overall lowest annual %
   maxAmountMln: number; // million UZS
   maxTermMonths: number;
@@ -43,6 +76,7 @@ export interface BankOffer {
   documents: string[];
   extraCostsWarning: string;
   updatedAt: string;
+  verifiedAt?: string; // exact YYYY-MM-DD HH:mm timestamp of last AI Google Search verification
 }
 
 export interface CbuIndicators {
@@ -93,8 +127,12 @@ export interface AppealItem {
   type: 'Kredit muammosi' | 'Ilova taklifi';
   name: string;
   contact: string;
+  telegramId?: string;
   bankName?: string;
   message: string;
+  status?: 'Yangi' | 'Javob berildi';
+  adminReply?: string;
+  repliedAt?: string;
   createdAt: string;
 }
 
@@ -146,7 +184,10 @@ export interface VideoLesson {
   summary: string;
   keyTakeaways: string[];
   thumbnail: string;
+  thumbnailUrl?: string;
+  coverTemplate?: CoverTemplateId;
   videoUrl?: string;
+  createdAt?: string;
 }
 
 export interface SosContact {

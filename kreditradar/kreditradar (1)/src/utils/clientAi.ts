@@ -1,19 +1,24 @@
-import type {
-  AppSettings,
-  GroundedSource,
-  LoanType,
-  MarketingStyle,
-  PublicAppState,
-  SyncMeta,
+import { deriveBankFromProducts } from '../data/banks.ts';
+import {
+  STANDARD_LOAN_TYPES,
+  type AppSettings,
+  type GroundedSource,
+  type LoanProduct,
+  type LoanType,
+  type MarketingStyle,
+  type PublicAppState,
+  type SyncMeta,
 } from '../types.ts';
 import {
   buildPublicState,
+  canonicalizeLoanCategory,
   computeMinRate,
   getGeminiApiKey,
   getTelegramBotToken,
   loadClientState,
   safeHttpUrl,
   saveClientState,
+  syncBanksToSupabaseIfConfigured,
 } from './clientStore.ts';
 import { type ContentPostMode, stripMarkdown } from './infographic.ts';
 
@@ -138,7 +143,7 @@ async function sendGeminiRequest(params: {
     body.systemInstruction = { parts: [{ text: params.systemInstruction }] };
   }
   if (params.useSearch) {
-    body.tools = [{ google_search: {} }];
+    body.tools = [{ googleSearch: {} }];
   }
   if (params.responseMimeType || params.responseSchema) {
     const genCfg: Record<string, unknown> = {};
@@ -310,15 +315,17 @@ function normalizeBankKey(name: string): string {
 }
 
 const MARKETING_INSTRUCTIONS: Record<MarketingStyle, string> = {
-  AIDA: 'AIDA formulasi bo‘yicha yozing: Diqqatni tortuvchi kirish, Qiziqish uyg‘otuvchi fakt, Foyda va Aniq harakatga chaqiruv.',
+  AIDA: 'AIDA formulasi bo‘yicha yozing: Diqqatni tortuvchi kirish, Qiziqish uyg‘otuvchi aniq raqam, Foyda (so‘mdagi misol) va Aniq harakatga chaqiruv.',
   "Og'riq va Yechim":
-    'Og‘riq va Yechim uslubida yozing: avval fuqaroning real moliyaviy og‘rig‘ini ko‘rsating, so‘ng qonuniy va amaliy yechim bering.',
+    'Og‘riq va Yechim uslubida yozing: avval odamlar duch keladigan real muammoni ko‘rsating, so‘ng so‘mdagi misol va qonuniy yechim bering.',
   'Hayratlanarli Statistika':
-    'Hayratlanarli Statistika uslubida yozing: faqat rasmiy qidiruvdan topilgan yoki berilgan real MB raqami bilan boshlang va uning oddiy oila byudjetiga ta’sirini tushuntiring.',
+    'Hayratlanarli Statistika uslubida yozing: jonli qidiruvdan olingan real MB/bank raqami bilan boshlang va oddiy oila cho‘ntagiga so‘mda qanday ta’sir qilishini tushuntiring.',
   'Afsona vs Haqiqat':
-    'Afsona vs Haqiqat uslubida yozing: keng tarqalgan xato tushuncha (Afsona) va uning o‘rniga rasmiy manbaga tayangan haqiqatni (Haqiqat) qisqa ko‘rsating.',
+    'Afsona vs Haqiqat uslubida yozing: keng tarqalgan xato tushuncha (Afsona) va uning o‘rniga real foiz/so‘m misoli bilan isbotlangan haqiqatni (Haqiqat) qisqa ko‘rsating.',
   'Tezkor Chek-list':
-    'Tezkor Chek-list uslubida yozing: odamlar darhol saqlab oladigan 3–4 ta aniq tekshiruv bandini berib, oxirida harakatga chaqiring.',
+    'Tezkor Chek-list uslubida yozing: odamlar darhol saqlab oladigan 3–4 ta aniq tekshiruv bandini (foiz va so‘mdagi misol bilan) berib, oxirida harakatga chaqiring.',
+  'Savol-Javob (Q&A)':
+    'Savol-Javob (Q&A) uslubida yozing: 1) "❓ Savol: ..." (oddiy odam hayotidan dolzarb savol), 2) "✅ Javob: ..." (sodda, tushunarli javob, real foiz stavkasi va so‘mdagi aniq hisob-kitob misoli bilan), 3) rasmiy manba.',
 };
 
 // 1) OCR schedule scanner (browser -> Gemini REST API)
@@ -417,10 +424,14 @@ FAQAT va FAQAT shu mavzu haqida yozing! O‘zingizdan boshqa shablon mavzularga 
   if (mode === 'card') {
     const result = await callGeminiWithSearchFallback({
       trySearch: true,
-      systemInstruction: `Siz O‘zbekistondagi ${settings.channelUsername || '@kreditradar'} moliyaviy himoya Telegram kanali uchun kuchli marketolog va moliyaviy huquqshunossiz.
+      systemInstruction: `Siz O‘zbekistondagi ${settings.channelUsername || '@kredit_radar'} moliyaviy himoya Telegram kanali uchun kuchli marketolog va moliyaviy huquqshunossiz.
 Siz hozir "Tayyor Kartochka (barcha ma’lumot rasm ichida)" formati uchun ma’lumot tayyorlaysiz.
+Matn oddiy xalq tushunadigan sodda, kundalik o‘zbek tilida bo‘lsin.
 
 ${exactTopicRule}
+
+MAJBURIY TALAB (ANIQ RAQAMLAR):
+Google qidiruvdan foydalanib O‘zbekiston banklari, cbu.uz yoki bank.uz dagi real foiz stavkalarni tekshiring. Punktlarda albatta real foiz (%) va oddiy so‘mdagi (UZS) misol hisob-kitob (masalan: "10 mln so‘mga 24% da...") hamda rasmiy manba bo‘lsin!
 
 QAT’IY FORMAT (Hech qanday Markdown belgisi — ###, **, *, __, --- ISHLATMANG):
 [SARLAVHA]
@@ -430,18 +441,18 @@ QAT’IY FORMAT (Hech qanday Markdown belgisi — ###, **, *, __, --- ISHLATMANG
 (Rasm ostiga hamda sarlavha tagiga tushadigan lo‘nda 1 qatorli izoh — maksimal 105 belgi)
 
 [PUNKT1]
-(1-asosiy fakt, xavf yoki yechim — maksimal 95 belgi)
+(1-asosiy fakt yoki savol/muammo real foiz % bilan — maksimal 95 belgi)
 
 [PUNKT2]
-(2-asosiy fakt, xavf yoki yechim — maksimal 95 belgi)
+(2-aniq hisob-kitob misoli so‘mda / UZS da — maksimal 95 belgi)
 
 [PUNKT3]
-(3-huquqiy xulosa yoki amaliy maslahat — maksimal 95 belgi, soxta modda raqami to‘qimang)
+(3-sodda huquqiy xulosa yoki foydali maslahat — maksimal 95 belgi, soxta modda raqami to‘qimang)
 
 [MANBA]
-(Manba: Lex.uz — O‘zR Fuqarolik kodeksi / CBU.uz yoki mavzuga mos real rasmiy hujjat)
+(Manba: Lex.uz — O‘zR Fuqarolik kodeksi / CBU.uz / bank.uz yoki mavzuga mos real rasmiy hujjat)
 
-Qo‘shimcha eslatma: Uslub — ${style}. ${MARKETING_INSTRUCTIONS[style]}. Joriy MB ma’lumoti (faqat mos kelsa): Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%.`,
+Qo‘shimcha eslatma: Uslub — ${style}. ${MARKETING_INSTRUCTIONS[style]}. Joriy MB ma’lumoti: Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%.`,
       parts: [
         {
           text: topicHint
@@ -503,22 +514,24 @@ Qo‘shimcha eslatma: Uslub — ${style}. ${MARKETING_INSTRUCTIONS[style]}. Jori
   // mode === 'visual': Intriguing headline + vector icon on image, concise analysis below image
   const result = await callGeminiWithSearchFallback({
     trySearch: true,
-    systemInstruction: `Siz O‘zbekistondagi ${settings.channelUsername || '@kreditradar'} moliyaviy himoya Telegram kanali uchun kuchli professional marketolog va moliyaviy huquqshunossiz.
+    systemInstruction: `Siz O‘zbekistondagi ${settings.channelUsername || '@kredit_radar'} moliyaviy himoya Telegram kanali uchun kuchli professional marketolog va moliyaviy huquqshunossiz.
+Yozish uslubi: oddiy xalq bir o‘qishda tushunadigan sodda, samimiy va kundalik o‘zbek tilida yozing (murakkab bank terminlarisiz).
 
 ${exactTopicRule}
 
 TUZILISH VA QAT’IY QOIDALAR:
-1) Postda quyidagilar bo‘lsin:
+1) Google qidiruvdan foydalanib O‘zbekiston banklari, cbu.uz va bank.uz dagi eng so‘nggi real foiz stavkalarini tekshiring.
+2) Postda ALBATTA quyidagilar bo‘lsin:
    - E’tiborni tortuvchi kuchli savol yoki sarlavha (1-qator, maksimal 72 belgi — u rasm ustiga yirik sarlavha bo‘lib tushadi!)
-   - Hayotiy, qiziqarli va qisqa tahlil (aynan mavzu bo‘yicha!)
-   - O‘zbekiston qonunchiligiga tayangan xolis va aniq xulosa (soxta modda raqami to‘qimang — faqat aniq bilgan hujjat nomi, masalan: O‘zR Fuqarolik kodeksi, "Banklar va bank faoliyati to‘g‘risida"gi Qonun, Markaziy bank talablari).
-2) Uslub: ${style}. ${MARKETING_INSTRUCTIONS[style]}
-3) Faqat 1 TA lo‘nda tayyor post yozing (variantlar bermang). Jami uzunlik 750 belgidan OSHMASIN.
-4) Hech qanday Markdown belgisini (###, **, *, __, ---, #) ISHLATMANG. Faqat toza oddiy matn yozing.
-5) Zarur bo‘lsa (faqat mavzuga mos kelsa) joriy MB ko‘rsatkichlaridan foydalanishingiz mumkin: Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%, Jami kreditlar ${ind.totalLoansTrln} trln so‘m.
-6) Post oxiridan oldingi qatorda aynan shu mavzuga mos rasmiy manbani quyidagi ko‘rinishda yozing:
-   Manba: Lex.uz — O‘zR Fuqarolik kodeksi / CBU.uz (yoki mavzuga eng mos real rasmiy hujjat)
-7) Postning ENG OXIRGI qatorida AYNAN shu jumla tursin:
+   - Aniq raqamlar: real foiz stavkasi (%) va oddiy odam tushunadigan so‘mdagi (UZS) misol hisob-kitob (masalan: "10 mln so‘m kredit 24% da 12 oyga olinsa, oyiga taxminan 945 000 so‘m to‘lanadi — jami 1 347 000 so‘m ortiqcha")
+   - O‘zbekiston qonunchiligiga tayangan xolis va oddiy xulosa (soxta modda raqami to‘qimang — faqat aniq hujjat nomi: O‘zR Fuqarolik kodeksi, "Banklar va bank faoliyati to‘g‘risida"gi Qonun, Markaziy bank talablari).
+3) Uslub: ${style}. ${MARKETING_INSTRUCTIONS[style]}
+4) Faqat 1 TA lo‘nda tayyor post yozing (variantlar bermang). Jami uzunlik 850 belgidan OSHMASIN.
+5) Hech qanday Markdown belgisini (###, **, *, __, ---, #) ISHLATMANG. Faqat toza oddiy matn yozing.
+6) Joriy MB ko‘rsatkichlari: Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%, Jami kreditlar ${ind.totalLoansTrln} trln so‘m.
+7) Post oxiridan oldingi qatorda aynan shu mavzuga mos rasmiy manbani quyidagi ko‘rinishda yozing:
+   Manba: CBU.uz / Bank.uz / Lex.uz (yoki mavzuga eng mos real rasmiy hujjat)
+8) Postning ENG OXIRGI qatorida AYNAN shu jumla tursin:
    Shaxsiy hisob-kitob uchun pastdagi tugma orqali KreditRadar ilovasiga kiring 👇`,
     parts: [
       {
@@ -765,7 +778,7 @@ export async function syncOfficialDataClient(trigger: 'manual' | 'auto'): Promis
     if (getGeminiApiKey()) {
       try {
         const result = await callGeminiWithSearchFallback({
-          trySearch: false,
+          trySearch: true,
           systemInstruction: `Siz O‘zbekiston Markaziy bankining joriy rasmiy ko‘rsatkichlari asosida JSON qaytaruvchi tizimsiz.
 Joriy rasmiy tayanch qiymatlar (sana: ${effectiveDate}):
 - Asosiy stavka (policyRate): 14.0
@@ -791,9 +804,15 @@ Ushbu rasmiy ko‘rsatkichlar va O‘zbekiston banklarining amaldagi foiz stavka
       "name": "bank name",
       "rates": {
         "Mikroqarz": number | null,
+        "Onlayn mikroqarz": number | null,
+        "Iste'mol krediti": number | null,
         "Avtokredit": number | null,
-        "Ipoteka": number | null,
-        "Ta'lim": number | null
+        "Ipoteka (birlamchi)": number | null,
+        "Ipoteka (ikkilamchi)": number | null,
+        "Ta'lim krediti": number | null,
+        "Yashil kredit": number | null,
+        "Overdraft": number | null,
+        "Tadbirkorlik": number | null
       }
     }
   ]
@@ -840,7 +859,6 @@ Ushbu rasmiy ko‘rsatkichlar va O‘zbekiston banklarining amaldagi foiz stavka
           }
 
           const banksRaw = Array.isArray(parsed.banks) ? parsed.banks : [];
-          const validLoanTypes: LoanType[] = ['Mikroqarz', 'Avtokredit', 'Ipoteka', "Ta'lim"];
           const bankById = new Map(current.banks.map((b, i) => [b.id, i]));
           const bankByNorm = new Map(current.banks.map((b, i) => [normalizeBankKey(b.name), i]));
 
@@ -871,9 +889,10 @@ Ushbu rasmiy ko‘rsatkichlar va O‘zbekiston banklarining amaldagi foiz stavka
             const updatedCats = new Set<LoanType>(bank.categories);
             let changed = false;
 
-            for (const lt of validLoanTypes) {
-              const validRate = validateNumberInRange(entry.rates[lt], 4, 65);
+            for (const [rawKey, rawVal] of Object.entries(entry.rates)) {
+              const validRate = validateNumberInRange(rawVal, 4, 65);
               if (validRate !== null) {
+                const lt = canonicalizeLoanCategory(rawKey);
                 updatedRates[lt] = validRate;
                 updatedCats.add(lt);
                 changed = true;
@@ -927,6 +946,7 @@ Ushbu rasmiy ko‘rsatkichlar va O‘zbekiston banklarining amaldagi foiz stavka
       message: SYNC_SUCCESS_MESSAGE,
     };
     saveClientState(current);
+    void syncBanksToSupabaseIfConfigured(current.banks);
     syncInFlight = null;
 
     return {
@@ -940,6 +960,266 @@ Ushbu rasmiy ko‘rsatkichlar va O‘zbekiston banklarining amaldagi foiz stavka
   })();
 
   return syncInFlight;
+}
+
+// 4b) Deep AI Bank Products & Rates live sync using Gemini + Google Search Grounding
+export interface DeepSyncProgress {
+  batch: number;
+  totalBatches: number;
+  checkedBanks: number;
+  totalBanks: number;
+}
+
+export async function syncBankRatesWithAiClient(
+  onProgress?: (progress: DeepSyncProgress) => void,
+): Promise<{
+  ok: boolean;
+  updatedBanksCount: number;
+  updatedProductsCount: number;
+  verifiedAt: string;
+  message: string;
+  sources: GroundedSource[];
+  state: PublicAppState;
+}> {
+  const current = loadClientState();
+  const { dateOnly, dateTime } = formatTashkentDateTime(new Date());
+  const BATCH_SIZE = 12;
+  const totalBanks = current.banks.length;
+  const totalBatches = Math.max(1, Math.ceil(totalBanks / BATCH_SIZE));
+
+  const bankById = new Map(current.banks.map((b, i) => [b.id, i]));
+  const bankByNorm = new Map(current.banks.map((b, i) => [normalizeBankKey(b.name), i]));
+
+  const collectedSources: GroundedSource[] = [];
+  const seenUrls = new Set<string>();
+  const updatedBankIds = new Set<string>();
+  let updatedProductsCount = 0;
+
+  try {
+    for (let batchIdx = 0; batchIdx < totalBatches; batchIdx += 1) {
+      const start = batchIdx * BATCH_SIZE;
+      const slice = current.banks.slice(start, start + BATCH_SIZE);
+      onProgress?.({
+        batch: batchIdx + 1,
+        totalBatches,
+        checkedBanks: start,
+        totalBanks,
+      });
+
+      const bankCatalog = slice.map((b) => ({
+        id: b.id,
+        name: b.name,
+        website: b.website,
+      }));
+
+      const result = await callGeminiWithSearchFallback({
+        trySearch: true,
+        systemInstruction: `Siz O‘zbekiston tijorat banklarining BARCHA amaldagi chakana kredit mahsulotlari, foiz diapazonlari va rasmiy shartlarini jonli Google qidiruv orqali tekshiruvchi moliyaviy tahlilchisiz.
+
+MANBALAR: Har bir bankning rasmiy sayti (yuqoridagi website) hamda bankxizmatlari.uz, bank.uz, dep.uz va cbu.uz rasmiy portallarini tekshiring.
+
+QAT’IY QOIDA:
+1) Faqat 4 ta kategoriya bilan cheklanmang — amalda mavjud BARCHA kredit turlarini qaytaring (${STANDARD_LOAN_TYPES.join(', ')} yoki bank saytidagi boshqa rasmiy kredit turi).
+2) Har bir mahsulot uchun real yillik foiz diapazoni (minRate va maxRate, 4% dan 65% gacha; qat'iy stavkada maxRate = minRate), maksimal summa (mln so‘m), muddat (oy) va eng muhim talabni (eligibility) yozing — masalan: "Rasmiy daromad / ish haqi loyihasi asosida", "Barcha jismoniy shaxslar uchun", "Faqat OTM talabalari uchun".
+3) Tasdiqlanmagan ma’lumotni to‘qib chiqarmang — topilmagan bankni ro‘yxatdan qoldiring.
+4) Faqat bitta toza JSON obyekt qaytaring (\`\`\`json ... \`\`\` ichida):
+{
+  "banks": [
+    {
+      "id": "exact id from list",
+      "name": "bank name",
+      "products": [
+        {
+          "name": "Kredit mahsulotining aniq nomi",
+          "category": "Mikroqarz | Onlayn mikroqarz | Iste'mol krediti | Avtokredit | Ipoteka (birlamchi) | Ipoteka (ikkilamchi) | Ta'lim krediti | Yashil kredit | Overdraft | Tadbirkorlik",
+          "minRate": 24,
+          "maxRate": 28,
+          "maxAmountMln": 100,
+          "maxTermMonths": 36,
+          "graceMonths": 0,
+          "downPaymentPct": 0,
+          "eligibility": "Rasmiy daromad / ish haqi loyihasi asosida",
+          "sourceNote": "bank-sayti.uz"
+        }
+      ]
+    }
+  ]
+}`,
+        parts: [
+          {
+            text: `Bugungi sana va vaqt (Toshkent): ${dateTime}. Quyidagi banklarning rasmiy saytlari va O‘zbekiston moliya portallaridan BARCHA amaldagi chakana kredit mahsulotlari, foiz diapazonlari va shartlarini chuqur tekshirib JSON formatda qaytaring:\n${JSON.stringify(bankCatalog)}`,
+          },
+        ],
+      });
+
+      for (const s of result.sources) {
+        if (s?.url && !seenUrls.has(s.url)) {
+          seenUrls.add(s.url);
+          collectedSources.push(s);
+        }
+      }
+
+      const parsed = extractJsonObject(result.text);
+      const banksRaw = Array.isArray(parsed?.banks) ? parsed.banks : [];
+
+      for (const item of banksRaw) {
+        if (!item || typeof item !== 'object') continue;
+        const entry = item as {
+          id?: unknown;
+          name?: unknown;
+          products?: unknown[];
+          rates?: Record<string, unknown>;
+        };
+
+        let idx: number | undefined;
+        if (typeof entry.id === 'string' && bankById.has(entry.id)) {
+          idx = bankById.get(entry.id);
+        } else if (typeof entry.name === 'string') {
+          const key = normalizeBankKey(entry.name);
+          idx = bankByNorm.get(key);
+          if (idx === undefined) {
+            for (const [norm, i] of bankByNorm.entries()) {
+              if (norm.length >= 4 && (norm.includes(key) || key.includes(norm))) {
+                idx = i;
+                break;
+              }
+            }
+          }
+        }
+        if (idx === undefined) continue;
+
+        const bank = current.banks[idx];
+        const validProducts: LoanProduct[] = [];
+
+        if (Array.isArray(entry.products)) {
+          for (let pi = 0; pi < entry.products.length; pi += 1) {
+            const rp = entry.products[pi];
+            if (!rp || typeof rp !== 'object') continue;
+            const p = rp as Record<string, unknown>;
+            const minRate = validateNumberInRange(p.minRate, 4, 65);
+            if (minRate === null) continue;
+            const maxRateRaw = validateNumberInRange(p.maxRate, 4, 70);
+            const maxRate = maxRateRaw !== null && maxRateRaw >= minRate ? maxRateRaw : undefined;
+            const maxAmountMln = validateNumberInRange(p.maxAmountMln, 1, 10000) ?? bank.maxAmountMln;
+            const maxTermMonths = validateNumberInRange(p.maxTermMonths, 1, 360) ?? bank.maxTermMonths;
+            const graceMonths = validateNumberInRange(p.graceMonths, 1, 60) ?? undefined;
+            const downPaymentPct = validateNumberInRange(p.downPaymentPct, 1, 80) ?? undefined;
+            const rawCat = typeof p.category === 'string' ? p.category : 'Mikroqarz';
+            const category = canonicalizeLoanCategory(rawCat);
+            const name =
+              typeof p.name === 'string' && p.name.trim().length > 1
+                ? stripMarkdown(p.name).slice(0, 100)
+                : category;
+            const eligibility =
+              typeof p.eligibility === 'string' && p.eligibility.trim().length > 3
+                ? stripMarkdown(p.eligibility).slice(0, 240)
+                : 'Rasmiy daromad yoki bank scoring talablari asosida.';
+            const sourceNote =
+              typeof p.sourceNote === 'string' && p.sourceNote.trim()
+                ? stripMarkdown(p.sourceNote).slice(0, 60)
+                : bank.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '');
+
+            validProducts.push({
+              id: `${bank.id}-ai-${batchIdx}-${pi}`,
+              name,
+              category,
+              minRate,
+              maxRate,
+              maxAmountMln: Math.round(maxAmountMln),
+              maxTermMonths: Math.round(maxTermMonths),
+              graceMonths: graceMonths !== undefined ? Math.round(graceMonths) : undefined,
+              downPaymentPct: downPaymentPct !== undefined ? Math.round(downPaymentPct) : undefined,
+              eligibility,
+              sourceNote,
+            });
+          }
+        }
+
+        if (validProducts.length > 0) {
+          const baseBank = {
+            ...bank,
+            updatedAt: dateOnly,
+            verifiedAt: dateTime,
+          };
+          current.banks[idx] = deriveBankFromProducts(baseBank, validProducts);
+          updatedBankIds.add(bank.id);
+          updatedProductsCount += validProducts.length;
+        } else if (entry.rates && typeof entry.rates === 'object') {
+          const updatedRates: Partial<Record<LoanType, number>> = { ...bank.rates };
+          const updatedCats = new Set<LoanType>(bank.categories);
+          let changed = false;
+          for (const [rawKey, rawVal] of Object.entries(entry.rates)) {
+            const validRate = validateNumberInRange(rawVal, 4, 65);
+            if (validRate !== null) {
+              const lt = canonicalizeLoanCategory(rawKey);
+              updatedRates[lt] = validRate;
+              updatedCats.add(lt);
+              changed = true;
+            }
+          }
+          if (changed) {
+            current.banks[idx] = {
+              ...bank,
+              categories: Array.from(updatedCats),
+              rates: updatedRates,
+              minRate: computeMinRate(updatedRates, bank.minRate),
+              updatedAt: dateOnly,
+              verifiedAt: dateTime,
+            };
+            updatedBankIds.add(bank.id);
+          }
+        }
+      }
+    }
+
+    onProgress?.({
+      batch: totalBatches,
+      totalBatches,
+      checkedBanks: totalBanks,
+      totalBanks,
+    });
+
+    const updatedBanksCount = updatedBankIds.size;
+    const message =
+      updatedBanksCount > 0
+        ? `✅ ${updatedBanksCount} ta bank (${updatedProductsCount} ta kredit mahsuloti) tekshirildi · ${dateTime}`
+        : `ℹ️ Rasmiy saytlar tekshirildi (${dateTime}), yangi tasdiqlangan o‘zgarish topilmadi.`;
+
+    current.syncMeta = {
+      ...current.syncMeta,
+      lastSyncedAt: new Date().toISOString(),
+      lastSyncDateDisplay: dateTime,
+      sourceSummary: 'Rasmiy bank saytlari / Bankxizmatlari.uz / Bank.uz / CBU.uz',
+      updatedBanksCount,
+      sources: collectedSources.length > 0 ? collectedSources.slice(0, 8) : current.syncMeta.sources,
+      status: 'ok',
+      message,
+    };
+
+    saveClientState(current);
+    await syncBanksToSupabaseIfConfigured(current.banks);
+
+    return {
+      ok: true,
+      updatedBanksCount,
+      updatedProductsCount,
+      verifiedAt: dateTime,
+      message,
+      sources: collectedSources,
+      state: buildPublicState(current),
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Stavkalarni AI orqali yangilashda xatolik.';
+    return {
+      ok: false,
+      updatedBanksCount: updatedBankIds.size,
+      updatedProductsCount,
+      verifiedAt: dateTime,
+      message: msg,
+      sources: collectedSources,
+      state: buildPublicState(current),
+    };
+  }
 }
 
 // 5) Direct Telegram Bot API publishing (browser -> https://api.telegram.org/bot<TOKEN>/sendPhoto)
@@ -980,7 +1260,7 @@ export async function publishToTelegramClient(params: {
       [
         {
           text: (params.buttonLabel || '🧭 KreditRadar ilovasini ochish').trim().slice(0, 48),
-          url: 'https://t.me/kredit_radar_bot/app',
+          url: 'https://t.me',
         },
       ],
     ],

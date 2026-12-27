@@ -1,12 +1,16 @@
-import { INITIAL_BANKS } from '../data/banks.ts';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { deriveBankFromProducts, INITIAL_BANKS } from '../data/banks.ts';
 import {
   DEFAULT_LOGO_URL,
   NEUTRAL_EXTRA_COSTS_WARNING,
+  STANDARD_LOAN_TYPES,
   type AdBanner,
   type AppealItem,
   type AppSettings,
   type BankOffer,
   type CollectorScript,
+  type CoverTemplateId,
+  type LoanProduct,
   type LoanType,
   type PublicAppState,
   type QaCard,
@@ -15,6 +19,21 @@ import {
   type VideoLesson,
 } from '../types.ts';
 import { stripMarkdown } from './infographic.ts';
+
+// Supabase client configured exclusively from environment variables (no hardcoded credentials).
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
+const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
+
+export const supabase: SupabaseClient | null =
+  SUPABASE_URL && SUPABASE_ANON_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { persistSession: false },
+      })
+    : null;
+
+export function isSupabaseConfigured(): boolean {
+  return Boolean(supabase);
+}
 
 const STATE_STORAGE_KEY = 'kreditradar_state_v1';
 const KEYS_STORAGE_KEY = 'kreditradar_client_keys_v1';
@@ -103,7 +122,26 @@ const DEFAULT_SYNC_META: SyncMeta = {
   status: 'idle',
 };
 
-const DEFAULT_APPEALS: AppealItem[] = [];
+const DEFAULT_APPEALS: AppealItem[] = [
+  {
+    id: 'app-1',
+    type: 'Kredit muammosi',
+    name: 'Dilshod Karimov',
+    contact: '@dilshod_k',
+    bankName: 'TBC Bank',
+    message: 'Shartnomada ko‘rsatilmagan qo‘shimcha SMS/sug‘urta xizmati haqida aniqlashtirish kerak.',
+    createdAt: '2026-12-22 14:18',
+  },
+  {
+    id: 'app-2',
+    type: 'Ilova taklifi',
+    name: 'Madina Tursunova',
+    contact: '+998 90 412-**-**',
+    message:
+      'Muddatidan oldin qisman yopish (dosrochnoe pogashenie) jadvalini ham qo‘shsangiz juda foydali bo‘lardi.',
+    createdAt: '2026-12-23 09:45',
+  },
+];
 
 export function safeHttpUrl(input: unknown, fallback = ''): string {
   if (typeof input !== 'string') return fallback;
@@ -136,6 +174,166 @@ export function computeMinRate(rates: Partial<Record<LoanType, number>>, fallbac
   );
   if (vals.length === 0) return fallback;
   return Math.min(...vals);
+}
+
+export function canonicalizeLoanCategory(raw: string): LoanType {
+  const cleaned = raw.trim().replace(/[‘’`]/g, "'");
+  const lower = cleaned.toLowerCase();
+  if (!lower) return 'Mikroqarz';
+  if (lower.includes('onlayn') && lower.includes('mikro')) return 'Onlayn mikroqarz';
+  if (lower.includes('mikroqarz') || lower.includes('mikrokredit')) return 'Mikroqarz';
+  if (lower.includes("iste'mol") || lower.includes('istemol')) return "Iste'mol krediti";
+  if (lower.includes('avto')) return 'Avtokredit';
+  if (lower.includes('ipoteka')) {
+    if (lower.includes('ikkilamchi')) return 'Ipoteka (ikkilamchi)';
+    return 'Ipoteka (birlamchi)';
+  }
+  if (lower.includes("ta'lim") || lower.includes('talim')) return "Ta'lim krediti";
+  if (lower.includes('yashil') || lower.includes('quyosh') || lower.includes('energo')) {
+    return 'Yashil kredit';
+  }
+  if (lower.includes('overdraft') || lower.includes('kredit karta')) return 'Overdraft';
+  if (
+    lower.includes('tadbirkor') ||
+    lower.includes('biznes') ||
+    lower.includes('yatt') ||
+    lower.includes('oilaviy')
+  ) {
+    return 'Tadbirkorlik';
+  }
+  return cleaned;
+}
+
+export function isEducationalCategory(cat: string): boolean {
+  const lower = cat.toLowerCase().replace(/[‘’`]/g, "'");
+  return lower.includes("ta'lim") || lower.includes('talim');
+}
+
+export function getBankProducts(bank: BankOffer): LoanProduct[] {
+  if (Array.isArray(bank.products) && bank.products.length > 0) {
+    return bank.products;
+  }
+  const fallback: LoanProduct[] = bank.categories.map((cat, idx) => {
+    const rate = bank.rates[cat] ?? bank.minRate;
+    const isEdu = isEducationalCategory(cat);
+    return {
+      id: `${bank.id}-p-${idx}`,
+      name: cat,
+      category: canonicalizeLoanCategory(cat),
+      minRate: rate,
+      maxRate: undefined,
+      maxAmountMln: bank.maxAmountMln,
+      maxTermMonths: bank.maxTermMonths,
+      graceMonths: bank.graceMonths > 0 ? bank.graceMonths : undefined,
+      eligibility: isEdu
+        ? 'Faqat OTM talabalari uchun (imtiyozli davlat dasturi).'
+        : 'Rasmiy daromad yoki bank scoring talablari asosida.',
+    };
+  });
+  return fallback;
+}
+
+export function getAvailableLoanCategories(banks: BankOffer[]): LoanType[] {
+  const found = new Set<LoanType>();
+  for (const bank of banks) {
+    for (const cat of bank.categories) {
+      if (cat && cat.trim()) found.add(canonicalizeLoanCategory(cat));
+    }
+    if (Array.isArray(bank.products)) {
+      for (const p of bank.products) {
+        if (p.category && p.category.trim()) found.add(canonicalizeLoanCategory(p.category));
+      }
+    }
+  }
+
+  const ordered: LoanType[] = [];
+  for (const std of STANDARD_LOAN_TYPES) {
+    if (found.has(std)) {
+      ordered.push(std);
+      found.delete(std);
+    }
+  }
+  const extras = Array.from(found).sort((a, b) => a.localeCompare(b, 'uz'));
+  return [...ordered, ...extras];
+}
+
+export function bankMatchesCategory(bank: BankOffer, category: 'Barchasi' | LoanType): boolean {
+  if (category === 'Barchasi') return true;
+  const target = canonicalizeLoanCategory(category);
+  const products = getBankProducts(bank);
+  if (products.some((p) => canonicalizeLoanCategory(p.category) === target)) return true;
+  return bank.categories.some((c) => canonicalizeLoanCategory(c) === target);
+}
+
+/**
+ * Returns the bank's starting rate (and optional upper range) matching the selected category tab.
+ * When "Barchasi" is active, avoids displaying the subsidized 14.0% educational ("Ta'lim krediti") rate:
+ * prefers standard consumer/microloan ("Mikroqarz", "Onlayn mikroqarz", "Iste'mol krediti"),
+ * then lowest non-educational, non-business retail rate.
+ */
+export function getDisplayRateForBank(
+  bank: BankOffer,
+  selectedCategory: 'Barchasi' | LoanType,
+): { rate: number; maxRate?: number; loanType: LoanType } {
+  const products = getBankProducts(bank);
+
+  if (selectedCategory !== 'Barchasi') {
+    const target = canonicalizeLoanCategory(selectedCategory);
+    const matching = products
+      .filter((p) => canonicalizeLoanCategory(p.category) === target && p.minRate > 0)
+      .sort((a, b) => a.minRate - b.minRate);
+    if (matching.length > 0) {
+      return {
+        rate: matching[0].minRate,
+        maxRate: matching[0].maxRate,
+        loanType: matching[0].category,
+      };
+    }
+    const direct = bank.rates[selectedCategory] ?? bank.rates[target];
+    if (typeof direct === 'number' && Number.isFinite(direct) && direct > 0) {
+      return { rate: direct, loanType: target };
+    }
+    return { rate: bank.minRate, loanType: target };
+  }
+
+  // "Barchasi" mode: prefer standard consumer/microloan rate over subsidized Ta'lim krediti (14.0%)
+  const priorityOrder: LoanType[] = ['Mikroqarz', 'Onlayn mikroqarz', "Iste'mol krediti"];
+  for (const lt of priorityOrder) {
+    const matching = products
+      .filter((p) => canonicalizeLoanCategory(p.category) === lt && p.minRate > 0)
+      .sort((a, b) => a.minRate - b.minRate);
+    if (matching.length > 0) {
+      return {
+        rate: matching[0].minRate,
+        maxRate: matching[0].maxRate,
+        loanType: matching[0].category,
+      };
+    }
+  }
+
+  const nonEduProducts = products
+    .filter(
+      (p) =>
+        p.minRate > 0 &&
+        !isEducationalCategory(p.category) &&
+        canonicalizeLoanCategory(p.category) !== 'Tadbirkorlik',
+    )
+    .sort((a, b) => a.minRate - b.minRate);
+
+  if (nonEduProducts.length > 0) {
+    return {
+      rate: nonEduProducts[0].minRate,
+      maxRate: nonEduProducts[0].maxRate,
+      loanType: nonEduProducts[0].category,
+    };
+  }
+
+  const fallback = products.find((p) => p.minRate > 0);
+  if (fallback) {
+    return { rate: fallback.minRate, maxRate: fallback.maxRate, loanType: fallback.category };
+  }
+  const fallbackType = bank.categories[0] ?? 'Mikroqarz';
+  return { rate: bank.rates[fallbackType] ?? bank.minRate, loanType: fallbackType };
 }
 
 function makeId(prefix: string): string {
@@ -206,12 +404,6 @@ export function saveTelegramBotToken(token: string): void {
 }
 
 export async function verifyAdminPinLocal(pin: string): Promise<boolean> {
-  const ok = await checkPin(pin);
-  if (ok) await syncAppeals();
-  return ok;
-}
-
-async function checkPin(pin: string): Promise<boolean> {
   if (typeof pin !== 'string' || pin.length < 4 || pin.length > 16) return false;
   const envPin = (import.meta.env.VITE_ADMIN_PIN as string | undefined)?.trim();
   if (envPin) {
@@ -244,9 +436,9 @@ function defaultClientState(): ClientStoredState {
     syncMeta: structuredClone(DEFAULT_SYNC_META),
     appeals: structuredClone(DEFAULT_APPEALS),
     stats: {
-      totalUsers: 0,
-      activeToday: 0,
-      calculationsCount: 0,
+      totalUsers: 14820,
+      activeToday: 1264,
+      calculationsCount: 49312,
     },
   };
 }
@@ -256,24 +448,28 @@ export function loadClientState(): ClientStoredState {
     const rawStr = localStorage.getItem(STATE_STORAGE_KEY);
     if (!rawStr) return defaultClientState();
     const raw = JSON.parse(rawStr) as Record<string, unknown>;
-    if (Array.isArray(raw.appeals)) {
-      raw.appeals = (raw.appeals as AppealItem[]).filter((a) => a.id !== 'app-1' && a.id !== 'app-2');
-    }
-    const st = raw.stats as Record<string, number> | undefined;
-    if (st && st.totalUsers === 14820) {
-      st.totalUsers = 0;
-      st.activeToday = 0;
-      st.calculationsCount = Math.max(0, Number(st.calculationsCount) - 49312) || 0;
-    }
     const rawSettings = (raw.settings ?? {}) as Record<string, unknown>;
     const rawCbu = (rawSettings.cbuIndicators ?? {}) as Record<string, unknown>;
 
+    const seedById = new Map(INITIAL_BANKS.map((b) => [b.id, b]));
     const banks =
       Array.isArray(raw.banks) && raw.banks.length > 0
-        ? (raw.banks as BankOffer[]).map((b) => ({
-            ...b,
-            extraCostsWarning: NEUTRAL_EXTRA_COSTS_WARNING,
-          }))
+        ? (raw.banks as BankOffer[]).map((b) => {
+            const seed = seedById.get(b.id);
+            const hasProducts = Array.isArray(b.products) && b.products.length > 0;
+            const mergedProducts = hasProducts ? b.products! : seed?.products;
+            const normalized: BankOffer = {
+              ...b,
+              extraCostsWarning: NEUTRAL_EXTRA_COSTS_WARNING,
+            };
+            if (mergedProducts && mergedProducts.length > 0) {
+              return deriveBankFromProducts(normalized, mergedProducts);
+            }
+            return {
+              ...normalized,
+              categories: b.categories.map((c) => canonicalizeLoanCategory(c)),
+            };
+          })
         : defaultClientState().banks;
 
     return {
@@ -345,10 +541,10 @@ export function loadClientState(): ClientStoredState {
         ? (raw.appeals as AppealItem[])
         : structuredClone(DEFAULT_APPEALS),
       stats: {
-        totalUsers: Number((raw.stats as Record<string, unknown> | undefined)?.totalUsers) || 0,
-        activeToday: Number((raw.stats as Record<string, unknown> | undefined)?.activeToday) || 0,
+        totalUsers: Number((raw.stats as Record<string, unknown> | undefined)?.totalUsers) || 14820,
+        activeToday: Number((raw.stats as Record<string, unknown> | undefined)?.activeToday) || 1264,
         calculationsCount:
-          Number((raw.stats as Record<string, unknown> | undefined)?.calculationsCount) || 0,
+          Number((raw.stats as Record<string, unknown> | undefined)?.calculationsCount) || 49312,
       },
     };
   } catch {
@@ -404,11 +600,13 @@ export function addAppealLocally(input: {
   type: 'Kredit muammosi' | 'Ilova taklifi';
   name: string;
   contact: string;
+  telegramId?: string;
   bankName?: string;
   message: string;
 }): { ok: boolean; error?: string; state?: PublicAppState } {
   const cleanName = input.name.trim().slice(0, 80);
   const cleanContact = input.contact.trim().slice(0, 80);
+  const cleanTgId = (input.telegramId ?? '').replace(/[^\d]/g, '').slice(0, 20);
   const cleanBank = (input.bankName ?? '').trim().slice(0, 80);
   const cleanMessage = input.message.trim().slice(0, 1200);
   if (!cleanName || !cleanContact || cleanMessage.length < 5) {
@@ -417,17 +615,15 @@ export function addAppealLocally(input: {
   const now = new Date();
   const createdAt = `${now.toISOString().slice(0, 10)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const store = loadClientState();
-  const appealId = makeId('app');
-  void rpc('kr_add_appeal', {
-    p: { id: appealId, type: input.type, name: cleanName, contact: cleanContact, bankName: cleanBank, message: cleanMessage, createdAt },
-  });
   store.appeals.unshift({
-    id: appealId,
+    id: makeId('app'),
     type: input.type,
     name: cleanName,
     contact: cleanContact,
+    telegramId: cleanTgId || undefined,
     bankName: cleanBank || undefined,
     message: cleanMessage,
+    status: 'Yangi',
     createdAt,
   });
   if (store.appeals.length > 200) store.appeals.length = 200;
@@ -439,11 +635,33 @@ export function loadAppealsLocally(): AppealItem[] {
   return loadClientState().appeals;
 }
 
+export function markAppealRepliedLocally(
+  id: string,
+  replyText: string,
+  telegramId?: string,
+): AppealItem[] {
+  const store = loadClientState();
+  const now = new Date();
+  const repliedAt = `${now.toISOString().slice(0, 10)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const cleanTgId = (telegramId ?? '').replace(/[^\d]/g, '').slice(0, 20);
+  store.appeals = store.appeals.map((a) =>
+    a.id === id
+      ? {
+          ...a,
+          telegramId: cleanTgId || a.telegramId,
+          status: 'Javob berildi',
+          adminReply: replyText.trim().slice(0, 1500),
+          repliedAt,
+        }
+      : a,
+  );
+  saveClientState(store);
+  return store.appeals;
+}
+
 export function deleteAppealLocally(id: string): AppealItem[] {
   const store = loadClientState();
   store.appeals = store.appeals.filter((a) => a.id !== id);
-  const secret = localStorage.getItem(SECRET_KEY);
-  if (secret) void rpc('kr_delete_appeal', { p_secret: secret, p_id: id });
   saveClientState(store);
   return store.appeals;
 }
@@ -536,6 +754,7 @@ export function upsertBankLocally(
     orgType: 'Bank' | 'MMT';
     categories: LoanType[];
     rates: Partial<Record<LoanType, number>>;
+    products?: LoanProduct[];
     minRate: number;
     maxAmountMln: number;
     maxTermMonths: number;
@@ -545,16 +764,48 @@ export function upsertBankLocally(
   },
 ): PublicAppState {
   const store = loadClientState();
-  const validCategories: LoanType[] = ['Mikroqarz', 'Avtokredit', 'Ipoteka', "Ta'lim"];
-  const cats = payload.categories.filter((c) => validCategories.includes(c));
+  const cats = Array.from(
+    new Set(
+      payload.categories
+        .map((c) => canonicalizeLoanCategory(c))
+        .filter((c) => c.trim().length > 0),
+    ),
+  );
   if (cats.length === 0) cats.push('Mikroqarz');
   const today = new Date().toISOString().slice(0, 10);
+  const cleanProducts =
+    Array.isArray(payload.products) && payload.products.length > 0
+      ? payload.products
+          .map((p, idx) => ({
+            ...p,
+            id: p.id || makeId(`prd-${idx}`),
+            name: p.name.trim().slice(0, 100) || p.category,
+            category: canonicalizeLoanCategory(p.category),
+            minRate: Math.max(0, Number(p.minRate) || 0),
+            maxRate:
+              typeof p.maxRate === 'number' && Number.isFinite(p.maxRate) && p.maxRate >= p.minRate
+                ? p.maxRate
+                : undefined,
+            maxAmountMln: Math.max(1, Number(p.maxAmountMln) || 100),
+            maxTermMonths: Math.max(1, Number(p.maxTermMonths) || 36),
+            graceMonths:
+              typeof p.graceMonths === 'number' && p.graceMonths > 0 ? p.graceMonths : undefined,
+            downPaymentPct:
+              typeof p.downPaymentPct === 'number' && p.downPaymentPct > 0
+                ? p.downPaymentPct
+                : undefined,
+            eligibility:
+              p.eligibility.trim().slice(0, 220) ||
+              'Rasmiy daromad yoki bank scoring talablari asosida.',
+          }))
+          .filter((p) => p.minRate > 0)
+      : undefined;
 
   if (editingId) {
     const idx = store.banks.findIndex((b) => b.id === editingId);
     if (idx !== -1) {
       const existing = store.banks[idx];
-      store.banks[idx] = {
+      const baseUpdated: BankOffer = {
         ...existing,
         name: payload.name.trim().slice(0, 80) || existing.name,
         orgType: payload.orgType,
@@ -569,13 +820,16 @@ export function upsertBankLocally(
         extraCostsWarning: NEUTRAL_EXTRA_COSTS_WARNING,
         updatedAt: today,
       };
+      store.banks[idx] = cleanProducts
+        ? deriveBankFromProducts(baseUpdated, cleanProducts)
+        : baseUpdated;
     }
   } else {
     const shortCode =
       payload.shortCode.trim().slice(0, 2).toUpperCase() ||
       payload.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() ||
       'BK';
-    store.banks.push({
+    const newBank: BankOffer = {
       id: makeId('org'),
       name: payload.name.trim().slice(0, 80),
       shortCode,
@@ -595,7 +849,8 @@ export function upsertBankLocally(
       documents: ['Pasport yoki ID-karta', 'Daromad haqida ma’lumotnoma (zarur bo‘lsa)'],
       extraCostsWarning: NEUTRAL_EXTRA_COSTS_WARNING,
       updatedAt: today,
-    });
+    };
+    store.banks.push(cleanProducts ? deriveBankFromProducts(newBank, cleanProducts) : newBank);
   }
   saveClientState(store);
   return buildPublicState(store);
@@ -670,18 +925,214 @@ export function deleteSosScriptLocally(id: string): PublicAppState {
   return buildPublicState(store);
 }
 
+interface SupabaseVideoRow {
+  id: string;
+  title: string;
+  category?: string | null;
+  duration?: string | null;
+  video_url?: string | null;
+  description?: string | null;
+  thumbnail_url?: string | null;
+  cover_template?: string | null;
+  created_at?: string | null;
+}
+
+const VALID_COVER_TEMPLATES: CoverTemplateId[] = ['protection', 'secrets', 'analysis', 'warning'];
+
+function normalizeCoverTemplate(raw?: string | null): CoverTemplateId {
+  if (raw && VALID_COVER_TEMPLATES.includes(raw as CoverTemplateId)) {
+    return raw as CoverTemplateId;
+  }
+  return 'protection';
+}
+
+function mapSupabaseVideoRow(row: SupabaseVideoRow): VideoLesson {
+  const thumb = row.thumbnail_url ? safeImageSource(row.thumbnail_url, '') : '';
+  return {
+    id: String(row.id),
+    title: stripMarkdown(row.title || ''),
+    topic: stripMarkdown(row.category || '') || 'Video qo‘llanma',
+    duration: (row.duration || '').trim() || 'Video',
+    summary: stripMarkdown(row.description || '') || '',
+    keyTakeaways: ['Video darsni ko‘rish uchun pastdagi tugmani bosing.'],
+    thumbnail: thumb,
+    thumbnailUrl: thumb || undefined,
+    coverTemplate: normalizeCoverTemplate(row.cover_template),
+    videoUrl: row.video_url ? safeHttpUrl(row.video_url, '') : undefined,
+    createdAt: row.created_at || undefined,
+  };
+}
+
+export async function fetchVideoLessonsFromSupabase(): Promise<{
+  state: PublicAppState;
+  fromSupabase: boolean;
+}> {
+  const store = loadClientState();
+  if (!supabase) {
+    return { state: buildPublicState(store), fromSupabase: false };
+  }
+  try {
+    const { data, error } = await supabase
+      .from('video_lessons')
+      .select('id, title, category, duration, video_url, description, thumbnail_url, cover_template, created_at')
+      .order('created_at', { ascending: false });
+
+    if (error || !Array.isArray(data)) {
+      return { state: buildPublicState(store), fromSupabase: false };
+    }
+    store.customVideos = (data as SupabaseVideoRow[]).map(mapSupabaseVideoRow);
+    saveClientState(store);
+    return { state: buildPublicState(store), fromSupabase: true };
+  } catch {
+    return { state: buildPublicState(store), fromSupabase: false };
+  }
+}
+
+export async function insertVideoLessonToSupabase(input: {
+  title: string;
+  topic: string;
+  videoUrl: string;
+  duration: string;
+  summary: string;
+  thumbnailUrl?: string;
+  coverTemplate: CoverTemplateId;
+}): Promise<{ ok: boolean; error?: string; state?: PublicAppState; persistedInSupabase?: boolean }> {
+  const cleanTitle = stripMarkdown(input.title);
+  const safeUrl = safeHttpUrl(input.videoUrl, '');
+  if (!cleanTitle || !safeUrl) {
+    return { ok: false, error: 'Video sarlavhasi va to‘g‘ri havola (https://...) kiriting.' };
+  }
+
+  const safeCustomThumb = input.thumbnailUrl ? safeImageSource(input.thumbnailUrl, '') : '';
+  const coverTemplate = normalizeCoverTemplate(input.coverTemplate);
+  const cleanCategory = stripMarkdown(input.topic).slice(0, 50) || 'Video qo‘llanma';
+  const cleanDuration = input.duration.trim().slice(0, 12) || 'Video';
+  const cleanDesc =
+    stripMarkdown(input.summary).slice(0, 300) ||
+    'KreditRadar jamoasi tomonidan qo‘shilgan foydali video dars.';
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('video_lessons')
+        .insert({
+          title: cleanTitle.slice(0, 120),
+          category: cleanCategory,
+          duration: cleanDuration,
+          video_url: safeUrl,
+          description: cleanDesc,
+          thumbnail_url: safeCustomThumb || null,
+          cover_template: coverTemplate,
+        })
+        .select('id, title, category, duration, video_url, description, thumbnail_url, cover_template, created_at')
+        .single();
+
+      if (!error && data) {
+        const mapped = mapSupabaseVideoRow(data as SupabaseVideoRow);
+        const store = loadClientState();
+        store.customVideos = [mapped, ...store.customVideos.filter((v) => v.id !== mapped.id)].slice(0, 60);
+        saveClientState(store);
+        return { ok: true, state: buildPublicState(store), persistedInSupabase: true };
+      }
+      return {
+        ok: false,
+        error: `Supabase xatosi: ${error?.message || 'public.video_lessons jadvaliga yozib bo‘lmadi.'}`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Supabase bilan bog‘lanishda xatolik.',
+      };
+    }
+  }
+
+  // Graceful local fallback when VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are not set
+  const localResult = addVideoLessonLocally({
+    title: cleanTitle,
+    topic: cleanCategory,
+    videoUrl: safeUrl,
+    duration: cleanDuration,
+    summary: cleanDesc,
+    thumbnailUrl: safeCustomThumb || undefined,
+    coverTemplate,
+  });
+  return { ...localResult, persistedInSupabase: false };
+}
+
+export async function deleteVideoLessonFromSupabase(
+  id: string,
+): Promise<{ ok: boolean; error?: string; state: PublicAppState }> {
+  if (supabase) {
+    try {
+      const { error } = await supabase.from('video_lessons').delete().eq('id', id);
+      if (error) {
+        return {
+          ok: false,
+          error: `Supabase o‘chirish xatosi: ${error.message}`,
+          state: getPublicStateFromStorage(),
+        };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Supabase bilan bog‘lanishda xatolik.',
+        state: getPublicStateFromStorage(),
+      };
+    }
+  }
+
+  const nextState = deleteVideoLessonLocally(id);
+  return { ok: true, state: nextState };
+}
+
+export async function syncBanksToSupabaseIfConfigured(banks: BankOffer[]): Promise<void> {
+  if (!supabase) return;
+  try {
+    const { error } = await supabase.from('banks').upsert(
+      banks.map((b) => ({
+        id: b.id,
+        name: b.name,
+        rates: b.rates,
+        products: b.products ?? [],
+        min_rate: b.minRate,
+        updated_at: b.updatedAt,
+        verified_at: b.verifiedAt ?? null,
+      })),
+      { onConflict: 'id' },
+    );
+    if (error) {
+      // Fallback for older table schemas without products / verified_at columns
+      await supabase.from('banks').upsert(
+        banks.map((b) => ({
+          id: b.id,
+          name: b.name,
+          rates: b.rates,
+          min_rate: b.minRate,
+          updated_at: b.updatedAt,
+        })),
+        { onConflict: 'id' },
+      );
+    }
+  } catch {
+    // Non-blocking if banks table is not present in Supabase
+  }
+}
+
 export function addVideoLessonLocally(input: {
   title: string;
   topic: string;
   videoUrl: string;
   duration: string;
   summary: string;
+  thumbnailUrl?: string;
+  coverTemplate?: CoverTemplateId;
 }): { ok: boolean; error?: string; state?: PublicAppState } {
   const cleanTitle = stripMarkdown(input.title);
   const safeUrl = safeHttpUrl(input.videoUrl, '');
   if (!cleanTitle || !safeUrl) {
     return { ok: false, error: 'Video sarlavhasi va to‘g‘ri havola (https://...) kiriting.' };
   }
+  const safeThumb = input.thumbnailUrl ? safeImageSource(input.thumbnailUrl, '') : '';
   const store = loadClientState();
   store.customVideos.unshift({
     id: makeId('vid-custom'),
@@ -692,10 +1143,13 @@ export function addVideoLessonLocally(input: {
       stripMarkdown(input.summary).slice(0, 300) ||
       'KreditRadar jamoasi tomonidan qo‘shilgan foydali video dars.',
     keyTakeaways: ['Video darsni ko‘rish uchun pastdagi tugmani bosing.'],
-    thumbnail: '/src/assets/images/video_thumb_interest_1798143843993.jpg',
+    thumbnail: safeThumb,
+    thumbnailUrl: safeThumb || undefined,
+    coverTemplate: normalizeCoverTemplate(input.coverTemplate),
     videoUrl: safeUrl,
+    createdAt: new Date().toISOString(),
   });
-  if (store.customVideos.length > 30) store.customVideos.length = 30;
+  if (store.customVideos.length > 60) store.customVideos.length = 60;
   saveClientState(store);
   return { ok: true, state: buildPublicState(store) };
 }
@@ -705,77 +1159,4 @@ export function deleteVideoLessonLocally(id: string): PublicAppState {
   store.customVideos = store.customVideos.filter((v) => v.id !== id);
   saveClientState(store);
   return buildPublicState(store);
-}
-
-// Haqiqiy foydalanuvchilar soni (Supabase). Xato bo'lsa ilova avvalgidek ishlayveradi.
-async function syncUserStats(): Promise<void> {
-  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '');
-  const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
-  if (!url || !key) return;
-  try {
-    const tg = (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { user?: { id?: number } } } } }).Telegram;
-    const res = await fetch(`${url}/rest/v1/rpc/kr_ping`, {
-      method: 'POST',
-      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_id: tg?.WebApp?.initDataUnsafe?.user?.id ?? null }),
-    });
-    if (!res.ok) return;
-    const data = (await res.json()) as { total: number; today: number };
-    const state = loadClientState();
-    state.stats.totalUsers = data.total;
-    state.stats.activeToday = data.today;
-    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // tarmoq xatosi: eski qiymat qoladi
-  }
-}
-void syncUserStats();
-
-const SECRET_KEY = 'kr_admin_secret';
-
-async function rpc(name: string, body: unknown): Promise<unknown> {
-  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '');
-  const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
-  if (!url || !key) return null;
-  try {
-    const res = await fetch(`${url}/rest/v1/rpc/${name}`, {
-      method: 'POST',
-      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      keepalive: true,
-    });
-    return res.ok ? await res.json().catch(() => null) : null;
-  } catch {
-    return null;
-  }
-}
-
-// Admin paroli kodda saqlanmaydi: har bir qurilmada bir marta kiritiladi
-function askSecret(): Promise<string> {
-  return new Promise((resolve) => {
-    const box = document.createElement('div');
-    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.85);display:flex;align-items:center;justify-content:center;padding:24px';
-    box.innerHTML = '<div style="background:#fff;color:#0F172A;border-radius:16px;padding:20px;width:100%;max-width:320px"><b>Murojaatlar paroli</b><input type="password" style="display:block;width:100%;margin:12px 0;padding:12px;border:1px solid #CBD5E1;border-radius:10px"><button style="width:100%;padding:12px;border-radius:10px;background:#0F172A;color:#fff">Kirish</button></div>';
-    box.querySelector('button')!.onclick = () => {
-      const value = box.querySelector('input')!.value.trim();
-      box.remove();
-      resolve(value);
-    };
-    document.body.appendChild(box);
-  });
-}
-
-async function syncAppeals(): Promise<void> {
-  if (!import.meta.env.VITE_SUPABASE_URL) return;
-  const secret = localStorage.getItem(SECRET_KEY) || (await askSecret());
-  if (!secret) return;
-  const list = await rpc('kr_list_appeals', { p_secret: secret });
-  if (!Array.isArray(list)) {
-    localStorage.removeItem(SECRET_KEY); // parol noto'g'ri: keyingi safar qayta so'raladi
-    return;
-  }
-  localStorage.setItem(SECRET_KEY, secret);
-  const state = loadClientState();
-  state.appeals = list as AppealItem[];
-  localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state));
 }

@@ -9,6 +9,7 @@ import {
   Lightbulb,
   Loader2,
   LogOut,
+  MessageSquareReply,
   Plus,
   RefreshCw,
   Scale,
@@ -16,6 +17,7 @@ import {
   Settings2,
   Shield,
   ShieldPlus,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -24,12 +26,15 @@ import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'r
 import {
   DEFAULT_LOGO_URL,
   NEUTRAL_EXTRA_COSTS_WARNING,
+  STANDARD_LOAN_TYPES,
   type AdBanner,
   type AdminEntry,
   type AppealItem,
   type AppSettings,
   type BankOffer,
+  type CoverTemplateId,
   type GroundedSource,
+  type LoanProduct,
   type LoanType,
   type MarketingStyle,
   type PublicAppState,
@@ -37,22 +42,29 @@ import {
 } from '../types.ts';
 import {
   askLawyerClient,
+  type DeepSyncProgress,
   generateViralPostClient,
   publishToTelegramClient,
+  sendTelegramReminderClient,
+  syncBankRatesWithAiClient,
   syncOfficialDataClient,
 } from '../utils/clientAi.ts';
 import {
   addProtectionPostLocally,
   addSosScriptLocally,
-  addVideoLessonLocally,
   deleteAppealLocally,
   deleteBankLocally,
   deleteProtectionPostLocally,
   deleteSosScriptLocally,
-  deleteVideoLessonLocally,
+  deleteVideoLessonFromSupabase,
+  fetchVideoLessonsFromSupabase,
+  getBankProducts,
   getGeminiApiKey,
   getPublicStateFromStorage,
+  insertVideoLessonToSupabase,
+  isSupabaseConfigured,
   loadAppealsLocally,
+  markAppealRepliedLocally,
   saveGeminiApiKey,
   saveTelegramBotToken,
   updateSettingsLocally,
@@ -66,10 +78,11 @@ import {
   stripMarkdown,
 } from '../utils/infographic.ts';
 import { BrandLogo } from './BrandLogo.tsx';
+import { VIDEO_COVER_TEMPLATES, VideoCover } from './VideoCover.tsx';
 
 type AdminTab = 'overview' | 'banks' | 'studio' | 'settings';
 
-const ALL_LOAN_TYPES: LoanType[] = ['Mikroqarz', 'Avtokredit', 'Ipoteka', "Ta'lim"];
+const ALL_LOAN_TYPES: LoanType[] = [...STANDARD_LOAN_TYPES];
 
 const MARKETING_STYLES: Array<{ id: MarketingStyle; label: string }> = [
   { id: 'AIDA', label: 'AIDA' },
@@ -77,7 +90,16 @@ const MARKETING_STYLES: Array<{ id: MarketingStyle; label: string }> = [
   { id: 'Hayratlanarli Statistika', label: 'Hayratlanarli Statistika' },
   { id: 'Afsona vs Haqiqat', label: 'Afsona vs Haqiqat' },
   { id: 'Tezkor Chek-list', label: 'Tezkor Chek-list' },
+  { id: 'Savol-Javob (Q&A)', label: 'Savol-Javob (Q&A)' },
 ];
+
+const INFOGRAPHIC_THEME_LABELS: Record<InfographicThemeId, string> = {
+  emerald: 'Yashil (Foyda)',
+  navy: 'Ko‘k (Qonun)',
+  amber: 'Oltin/Amber (Savol-Javob)',
+  crimson: 'Qizil (Xavf)',
+  purple: 'Binafsha (Tahlil)',
+};
 
 interface AdminPanelProps {
   token: string;
@@ -137,7 +159,15 @@ export function AdminPanel({
   const [appeals, setAppeals] = useState<AppealItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [syncingOfficial, setSyncingOfficial] = useState(false);
+  const [syncingAiRates, setSyncingAiRates] = useState(false);
+  const [aiSyncProgress, setAiSyncProgress] = useState<DeepSyncProgress | null>(null);
   const [syncError, setSyncError] = useState('');
+
+  // Appeal inline Telegram reply state
+  const [replyingAppealId, setReplyingAppealId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyTgId, setReplyTgId] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
 
   // Full CBU indicator form (9 indicators)
   const ind0 = state.settings.cbuIndicators;
@@ -175,6 +205,7 @@ export function AdminPanel({
   const [bMaxAmount, setBMaxAmount] = useState('100');
   const [bMaxTerm, setBMaxTerm] = useState('36');
   const [bCats, setBCats] = useState<LoanType[]>(['Mikroqarz']);
+  const [bProducts, setBProducts] = useState<LoanProduct[]>([]);
   const [bPhone, setBPhone] = useState('+998 71 200-00-00');
   const [bWebsite, setBWebsite] = useState('https://cbu.uz');
   const [bDesc, setBDesc] = useState('');
@@ -183,7 +214,7 @@ export function AdminPanel({
   // Content Studio state — AI Marketolog (2 content modes + dynamic 1200x800 design)
   const [contentMode, setContentMode] = useState<ContentPostMode>('visual');
   const [generatedMode, setGeneratedMode] = useState<ContentPostMode>('visual');
-  const [generatedTheme, setGeneratedTheme] = useState<InfographicThemeId>('law');
+  const [generatedTheme, setGeneratedTheme] = useState<InfographicThemeId>('navy');
   const [marketingStyle, setMarketingStyle] = useState<MarketingStyle>('AIDA');
   const [viralTopic, setViralTopic] = useState('');
   const [viralHeadline, setViralHeadline] = useState('');
@@ -215,6 +246,8 @@ export function AdminPanel({
   const [vidUrl, setVidUrl] = useState('');
   const [vidDuration, setVidDuration] = useState('');
   const [vidSummary, setVidSummary] = useState('');
+  const [vidThumbUrl, setVidThumbUrl] = useState('');
+  const [vidCoverTemplate, setVidCoverTemplate] = useState<CoverTemplateId>('protection');
   const [savingVideo, setSavingVideo] = useState(false);
 
   // Settings state
@@ -233,9 +266,18 @@ export function AdminPanel({
   const [geminiKeyInput, setGeminiKeyInput] = useState('');
   const [geminiConfigured, setGeminiConfigured] = useState(() => Boolean(getGeminiApiKey()));
 
-  // Load appeals directly from localStorage (no /api/ call)
+  // Load appeals and sync video_lessons from Supabase on mount
   useEffect(() => {
     setAppeals(loadAppealsLocally());
+    let active = true;
+    void fetchVideoLessonsFromSupabase().then((res) => {
+      if (active && res.fromSupabase) {
+        onStateUpdate(res.state);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [token]);
 
   const handleSaveSettings = (patch: Partial<AppSettings>) => {
@@ -281,6 +323,64 @@ export function AdminPanel({
         updatedAt: new Date().toISOString().slice(0, 10),
       },
     });
+  };
+
+  const handleSyncBankRatesAi = async () => {
+    setSyncingAiRates(true);
+    setAiSyncProgress({ batch: 1, totalBatches: 3, checkedBanks: 0, totalBanks: state.banks.length });
+    try {
+      const result = await syncBankRatesWithAiClient((progress) => {
+        setAiSyncProgress(progress);
+      });
+      onStateUpdate(result.state);
+      onToast(result.message);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Stavkalarni yangilashda xatolik.');
+    } finally {
+      setSyncingAiRates(false);
+      setAiSyncProgress(null);
+    }
+  };
+
+  const handleOpenAppealReply = (appeal: AppealItem) => {
+    if (replyingAppealId === appeal.id) {
+      setReplyingAppealId(null);
+      setReplyText('');
+      setReplyTgId('');
+      return;
+    }
+    setReplyingAppealId(appeal.id);
+    setReplyText(appeal.adminReply || '');
+    setReplyTgId(appeal.telegramId || (/^\d{4,20}$/.test(appeal.contact.trim()) ? appeal.contact.trim() : ''));
+  };
+
+  const handleSendAppealReply = async (appeal: AppealItem) => {
+    const cleanReply = replyText.trim();
+    const targetTgId = (replyTgId || appeal.telegramId || '').replace(/[^\d]/g, '');
+    if (cleanReply.length < 3) {
+      onToast('Iltimos, javob matnini kiriting.');
+      return;
+    }
+    if (!/^\d{4,20}$/.test(targetTgId)) {
+      onToast('Javob yuborish uchun to‘g‘ri Telegram ID kiriting.');
+      return;
+    }
+    setSendingReply(true);
+    try {
+      const message = `📩 KreditRadar — murojaatingizga javob:\n\n${cleanReply}\n\n(Murojaat: ${appeal.type})`;
+      await sendTelegramReminderClient({ userId: targetTgId, message });
+      const nextAppeals = markAppealRepliedLocally(appeal.id, cleanReply, targetTgId);
+      setAppeals(nextAppeals);
+      onStateUpdate(getPublicStateFromStorage());
+      setReplyingAppealId(null);
+      setReplyText('');
+      setReplyTgId('');
+      onToast('Javob Telegram orqali yuborildi va "Javob berildi" deb belgilandi!');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Telegram orqali javob yuborishda xatolik.');
+    } finally {
+      setSendingReply(false);
+    }
   };
 
   const handleDeleteAppeal = (id: string) => {
@@ -351,6 +451,18 @@ export function AdminPanel({
     setBMaxAmount('50');
     setBMaxTerm('24');
     setBCats(['Mikroqarz']);
+    setBProducts([
+      {
+        id: `prd-new-${Date.now()}`,
+        name: 'Mikroqarz',
+        category: 'Mikroqarz',
+        minRate: 29.0,
+        maxRate: 34.0,
+        maxAmountMln: 50,
+        maxTermMonths: 24,
+        eligibility: 'Barcha jismoniy shaxslar uchun (scoring asosida).',
+      },
+    ]);
     setBPhone('+998 71 200-00-00');
     setBWebsite('https://cbu.uz');
     setBDesc('');
@@ -367,6 +479,7 @@ export function AdminPanel({
     setBMaxAmount(String(bank.maxAmountMln));
     setBMaxTerm(String(bank.maxTermMonths));
     setBCats(bank.categories);
+    setBProducts(getBankProducts(bank).map((p) => ({ ...p })));
     setBPhone(bank.phone);
     setBWebsite(bank.website);
     setBDesc(bank.description);
@@ -380,6 +493,34 @@ export function AdminPanel({
     );
   };
 
+  const addBankProductRow = () => {
+    setBProducts((prev) => [
+      ...prev,
+      {
+        id: `prd-${Date.now()}-${prev.length}`,
+        name: '',
+        category: bCats[0] ?? 'Mikroqarz',
+        minRate: Number(bMinRate) || 24,
+        maxRate: undefined,
+        maxAmountMln: 100,
+        maxTermMonths: 36,
+        eligibility: 'Rasmiy daromad / ish haqi loyihasi asosida.',
+      },
+    ]);
+  };
+
+  const updateBankProductField = <K extends keyof LoanProduct>(
+    id: string,
+    key: K,
+    value: LoanProduct[K],
+  ) => {
+    setBProducts((prev) => prev.map((p) => (p.id === id ? { ...p, [key]: value } : p)));
+  };
+
+  const removeBankProductRow = (id: string) => {
+    setBProducts((prev) => prev.filter((p) => p.id !== id));
+  };
+
   const handleSaveBank = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -388,22 +529,7 @@ export function AdminPanel({
     for (const c of bCats) {
       rates[c] = editingBank?.rates[c] ?? rateNum;
     }
-    if (bCats.length > 0) rates[bCats[0]] = rateNum;
-
-    const payload = {
-      name: bName,
-      shortCode: bCode,
-      orgType: bOrgType,
-      categories: bCats,
-      rates,
-      minRate: rateNum,
-      maxAmountMln: Number(bMaxAmount) || 100,
-      maxTermMonths: Number(bMaxTerm) || 36,
-      phone: bPhone,
-      website: bWebsite,
-      description: bDesc,
-      extraCostsWarning: bWarning,
-    };
+    if (bCats.length > 0 && rates[bCats[0]] === undefined) rates[bCats[0]] = rateNum;
 
     try {
       const next = upsertBankLocally(editingBank ? editingBank.id : null, {
@@ -412,6 +538,7 @@ export function AdminPanel({
         orgType: bOrgType,
         categories: bCats,
         rates,
+        products: bProducts.filter((p) => p.minRate > 0),
         minRate: rateNum,
         maxAmountMln: Number(bMaxAmount) || 100,
         maxTermMonths: Number(bMaxTerm) || 36,
@@ -607,16 +734,18 @@ export function AdminPanel({
     onToast('SOS skripti o‘chirildi.');
   };
 
-  const handleAddVideo = (e: FormEvent) => {
+  const handleAddVideo = async (e: FormEvent) => {
     e.preventDefault();
     setSavingVideo(true);
     try {
-      const res = addVideoLessonLocally({
+      const res = await insertVideoLessonToSupabase({
         title: vidTitle.trim(),
         topic: vidTopic.trim() || 'Moliyaviy savodxonlik',
         videoUrl: vidUrl.trim(),
         duration: vidDuration.trim() || 'Video',
         summary: vidSummary.trim(),
+        thumbnailUrl: vidThumbUrl.trim() || undefined,
+        coverTemplate: vidCoverTemplate,
       });
       if (!res.ok || !res.state) {
         onToast(res.error || 'Video dars qo‘shishda xatolik.');
@@ -627,14 +756,25 @@ export function AdminPanel({
       setVidUrl('');
       setVidDuration('');
       setVidSummary('');
-      onToast('Yangi video dars qo‘shildi!');
+      setVidThumbUrl('');
+      setVidCoverTemplate('protection');
+      onToast(
+        res.persistedInSupabase
+          ? 'Video dars Supabase bazasiga saqlandi!'
+          : 'Video dars saqlandi (lokal rejim — Supabase env sozlanmagan).',
+      );
     } finally {
       setSavingVideo(false);
     }
   };
 
-  const handleDeleteVideo = (id: string) => {
-    onStateUpdate(deleteVideoLessonLocally(id));
+  const handleDeleteVideo = async (id: string) => {
+    const res = await deleteVideoLessonFromSupabase(id);
+    if (!res.ok) {
+      onToast(res.error || 'Video darsni o‘chirishda xatolik.');
+      return;
+    }
+    onStateUpdate(res.state);
     onToast('Video dars o‘chirildi.');
   };
 
@@ -963,29 +1103,116 @@ export function AdminPanel({
                   <p className="text-sm text-slate-500">Hozircha yangi murojaatlar yo‘q.</p>
                 ) : (
                   <div className="divide-y divide-slate-100">
-                    {appeals.map((a) => (
-                      <div key={a.id} className="flex items-start justify-between gap-4 py-3.5">
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-slate-500">
-                            {a.type} · {a.createdAt}
-                            {a.bankName ? ` · ${a.bankName}` : ''}
-                          </p>
-                          <p className="mt-0.5 text-sm font-bold text-[#0F172A]">
-                            {a.name}{' '}
-                            <span className="font-normal text-slate-500">({a.contact})</span>
-                          </p>
-                          <p className="mt-1 text-sm text-slate-700">{a.message}</p>
+                    {appeals.map((a) => {
+                      const isReplied = a.status === 'Javob berildi';
+                      const isReplying = replyingAppealId === a.id;
+                      return (
+                        <div key={a.id} className="space-y-3 py-3.5">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
+                                <span>
+                                  {a.type} · {a.createdAt}
+                                  {a.bankName ? ` · ${a.bankName}` : ''}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                    isReplied
+                                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                      : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                                  }`}
+                                >
+                                  {isReplied ? 'Javob berildi' : 'Yangi'}
+                                </span>
+                                {a.telegramId && (
+                                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+                                    TG: {a.telegramId}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-sm font-bold text-[#0F172A]">
+                                {a.name}{' '}
+                                <span className="font-normal text-slate-500">({a.contact})</span>
+                              </p>
+                              <p className="mt-1 text-sm text-slate-700">{a.message}</p>
+                              {a.adminReply && (
+                                <div className="mt-2 rounded-xl bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+                                  <p className="font-semibold">
+                                    Yuborilgan javob{a.repliedAt ? ` (${a.repliedAt})` : ''}:
+                                  </p>
+                                  <p className="mt-0.5 whitespace-pre-wrap">{a.adminReply}</p>
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAppealReply(a)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#EEF2F6] px-3 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-100"
+                              >
+                                <MessageSquareReply className="h-3.5 w-3.5" />
+                                <span>{isReplying ? 'Yopish' : 'Javob yozish'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAppeal(a.id)}
+                                aria-label="O‘chirish"
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isReplying && (
+                            <div className="space-y-2.5 rounded-xl bg-[#EEF2F6] p-3.5">
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={replyTgId}
+                                  onChange={(e) => setReplyTgId(e.target.value)}
+                                  placeholder="Foydalanuvchi Telegram ID"
+                                  className="h-10 rounded-xl bg-white px-3 font-mono text-xs text-[#0F172A] outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                                />
+                                <p className="flex items-center text-[11px] text-slate-500 sm:col-span-2">
+                                  Telegram Bot Token orqali to‘g‘ridan-to‘g‘ri foydalanuvchi chatiga yuboriladi.
+                                </p>
+                              </div>
+                              <textarea
+                                rows={3}
+                                value={replyText}
+                                onChange={(e) => setReplyText(e.target.value)}
+                                placeholder="Foydalanuvchiga javob matnini yozing..."
+                                className="w-full rounded-xl bg-white p-3 text-xs text-[#0F172A] outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setReplyingAppealId(null)}
+                                  className="h-9 rounded-xl px-3 text-xs font-semibold text-slate-600 hover:bg-slate-200"
+                                >
+                                  Bekor qilish
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={sendingReply}
+                                  onClick={() => handleSendAppealReply(a)}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-xs font-semibold text-white hover:bg-[#0F172A] disabled:opacity-60"
+                                >
+                                  {sendingReply ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Send className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>{sendingReply ? 'Yuborilmoqda...' : 'Telegram orqali yuborish'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAppeal(a.id)}
-                          aria-label="O‘chirish"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1004,15 +1231,50 @@ export function AdminPanel({
                     Barcha 35 ta bank hamda qo‘shilgan MMT stavkalarini boshqarish
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={openNewBankForm}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E3A8A]"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Yangi Bank / MMT qo‘shish</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={syncingAiRates}
+                    onClick={handleSyncBankRatesAi}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-xs font-semibold text-white hover:bg-[#0F172A] disabled:opacity-60"
+                  >
+                    {syncingAiRates ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-4 w-4" />
+                    )}
+                    <span>
+                      {syncingAiRates
+                        ? aiSyncProgress
+                          ? `Tekshirilmoqda: ${aiSyncProgress.batch}/${aiSyncProgress.totalBatches} (${aiSyncProgress.checkedBanks}/${aiSyncProgress.totalBanks})`
+                          : 'Rasmiy saytlar qidirilmoqda...'
+                        : 'Stavkalarni AI orqali yangilash'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openNewBankForm}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E3A8A]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Yangi Bank / MMT qo‘shish</span>
+                  </button>
+                </div>
               </div>
+
+              {state.syncMeta.lastSyncDateDisplay && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50/80 px-3.5 py-2 text-xs text-emerald-900 ring-1 ring-emerald-200/70">
+                  <span>
+                    <span className="font-semibold">Oxirgi tekshiruv:</span>{' '}
+                    {state.syncMeta.lastSyncDateDisplay} · {state.syncMeta.sourceSummary}
+                  </span>
+                  {state.syncMeta.updatedBanksCount > 0 && (
+                    <span className="font-semibold">
+                      Yangilangan: {state.syncMeta.updatedBanksCount} ta bank
+                    </span>
+                  )}
+                </div>
+              )}
 
               {bankFormOpen && (
                 <form onSubmit={handleSaveBank} className="kr-card p-5 space-y-4">
@@ -1118,6 +1380,128 @@ export function AdminPanel({
                     placeholder="Qisqa tavsif..."
                     className="w-full rounded-xl bg-[#EEF2F6] p-3 text-sm outline-none"
                   />
+                  {/* Product-level editor (exact rates, limits, eligibility) */}
+                  <div className="space-y-2.5 rounded-xl bg-[#EEF2F6]/70 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-[#0F172A]">
+                        Kredit mahsulotlari ({bProducts.length})
+                      </p>
+                      <button
+                        type="button"
+                        onClick={addBankProductRow}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 text-[11px] font-semibold text-white hover:bg-[#1E3A8A]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Mahsulot qo‘shish</span>
+                      </button>
+                    </div>
+                    <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                      {bProducts.map((prod) => (
+                        <div
+                          key={prod.id}
+                          className="space-y-2 rounded-xl bg-white p-3 ring-1 ring-slate-200/70"
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={prod.name}
+                              onChange={(e) =>
+                                updateBankProductField(prod.id, 'name', e.target.value)
+                              }
+                              placeholder="Mahsulot nomi (mas: Onlayn mikroqarz)"
+                              className="h-9 flex-1 rounded-lg bg-[#EEF2F6] px-2.5 text-xs outline-none"
+                            />
+                            <select
+                              value={prod.category}
+                              onChange={(e) =>
+                                updateBankProductField(prod.id, 'category', e.target.value)
+                              }
+                              className="h-9 rounded-lg bg-[#EEF2F6] px-2 text-xs outline-none"
+                            >
+                              {ALL_LOAN_TYPES.map((lt) => (
+                                <option key={lt} value={lt}>
+                                  {lt}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => removeBankProductRow(prod.id)}
+                              aria-label="Mahsulotni o‘chirish"
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={prod.minRate}
+                              onChange={(e) =>
+                                updateBankProductField(
+                                  prod.id,
+                                  'minRate',
+                                  Number(e.target.value) || 0,
+                                )
+                              }
+                              placeholder="Min %"
+                              className="h-8 rounded-lg bg-[#EEF2F6] px-2 font-mono text-xs outline-none"
+                            />
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={prod.maxRate ?? ''}
+                              onChange={(e) =>
+                                updateBankProductField(
+                                  prod.id,
+                                  'maxRate',
+                                  e.target.value ? Number(e.target.value) : undefined,
+                                )
+                              }
+                              placeholder="Max % (ixt.)"
+                              className="h-8 rounded-lg bg-[#EEF2F6] px-2 font-mono text-xs outline-none"
+                            />
+                            <input
+                              type="number"
+                              value={prod.maxAmountMln}
+                              onChange={(e) =>
+                                updateBankProductField(
+                                  prod.id,
+                                  'maxAmountMln',
+                                  Number(e.target.value) || 0,
+                                )
+                              }
+                              placeholder="Summa (mln)"
+                              className="h-8 rounded-lg bg-[#EEF2F6] px-2 font-mono text-xs outline-none"
+                            />
+                            <input
+                              type="number"
+                              value={prod.maxTermMonths}
+                              onChange={(e) =>
+                                updateBankProductField(
+                                  prod.id,
+                                  'maxTermMonths',
+                                  Number(e.target.value) || 0,
+                                )
+                              }
+                              placeholder="Muddat (oy)"
+                              className="h-8 rounded-lg bg-[#EEF2F6] px-2 font-mono text-xs outline-none"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={prod.eligibility}
+                            onChange={(e) =>
+                              updateBankProductField(prod.id, 'eligibility', e.target.value)
+                            }
+                            placeholder="Asosiy shart (mas: Rasmiy daromad / ish haqi loyihasi asosida)"
+                            className="h-8 w-full rounded-lg bg-[#EEF2F6] px-2.5 text-xs outline-none"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
@@ -1138,12 +1522,13 @@ export function AdminPanel({
               )}
 
               <div className="kr-card overflow-x-auto">
-                <table className="w-full min-w-[600px] text-left text-xs">
+                <table className="w-full min-w-[680px] text-left text-xs">
                   <thead className="bg-[#EEF2F6]/70 text-slate-600">
                     <tr>
                       <th className="px-4 py-3 font-semibold">Tashkilot</th>
-                      <th className="px-3 py-3 font-semibold">Turi</th>
+                      <th className="px-3 py-3 font-semibold">Dasturlar</th>
                       <th className="px-3 py-3 font-semibold">Yo‘nalishlar</th>
+                      <th className="px-3 py-3 font-semibold">Tekshirilgan</th>
                       <th className="px-3 py-3 font-semibold text-right">Min foiz</th>
                       <th className="px-4 py-3 font-semibold text-right">Amal</th>
                     </tr>
@@ -1152,8 +1537,15 @@ export function AdminPanel({
                     {state.banks.map((bank) => (
                       <tr key={bank.id} className="hover:bg-slate-50/80">
                         <td className="px-4 py-3 font-semibold text-[#0F172A]">{bank.name}</td>
-                        <td className="px-3 py-3 text-slate-500">{bank.orgType}</td>
-                        <td className="px-3 py-3 text-slate-500">{bank.categories.join(' · ')}</td>
+                        <td className="px-3 py-3 text-slate-500">
+                          {getBankProducts(bank).length} ta
+                        </td>
+                        <td className="px-3 py-3 text-slate-500 max-w-[240px] truncate">
+                          {bank.categories.join(' · ')}
+                        </td>
+                        <td className="px-3 py-3 font-mono text-[11px] text-slate-500">
+                          {bank.verifiedAt || bank.updatedAt}
+                        </td>
                         <td className="px-3 py-3 text-right font-mono font-bold text-[#1E3A8A] tabular-nums">
                           {formatPercent(bank.minRate)}
                         </td>
@@ -1309,12 +1701,8 @@ export function AdminPanel({
                       <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                         <span className="truncate">
                           {generatedMode === 'card' ? '🎨 Kartochka' : '🖼️ Vizual post'} ·{' '}
-                          {generatedTheme === 'risk'
-                            ? 'Qizil/Oltin (Xavf)'
-                            : generatedTheme === 'benefit'
-                              ? 'Yashil (Foyda)'
-                              : 'Ko‘k (Qonun)'}{' '}
-                          · {viralDate} · {viralResult.length} belgi
+                          {INFOGRAPHIC_THEME_LABELS[generatedTheme] ?? 'Ko‘k (Qonun)'} ·{' '}
+                          {viralDate} · {viralResult.length} belgi
                         </span>
                         <button
                           type="button"
@@ -1562,91 +1950,169 @@ export function AdminPanel({
                 </div>
               </div>
 
-              {/* Video Lessons Manager */}
+              {/* Video Lessons Manager (Supabase public.video_lessons + Cover Templates) */}
               <form onSubmit={handleAddVideo} className="kr-card p-5 space-y-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#B45309] text-white">
-                    <Film className="h-5 w-5" />
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#B45309] text-white">
+                      <Film className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-[#0F172A]">🎬 Yangi video dars qo‘shish</h3>
+                      <p className="text-xs text-slate-500">
+                        YouTube havoladan rasm avtomatik olinadi; boshqa havolalar uchun muqova shabloni tanlang
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-base font-bold text-[#0F172A]">🎬 Yangi video dars qo‘shish</h3>
-                    <p className="text-xs text-slate-500">
-                      YouTube yoki Telegram video havolasini qo‘shing — Himoya bo‘limida darhol chiqadi
-                    </p>
-                  </div>
+                  {!isSupabaseConfigured() && (
+                    <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 ring-1 ring-amber-200">
+                      Lokal rejim — Supabase env kiritilsa sinxronlanadi
+                    </span>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <input
-                    type="text"
-                    required
-                    value={vidTitle}
-                    onChange={(e) => setVidTitle(e.target.value)}
-                    placeholder="Video sarlavhasi *"
-                    className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A] lg:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    value={vidTopic}
-                    onChange={(e) => setVidTopic(e.target.value)}
-                    placeholder="Kategoriya / mavzu"
-                    className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                  />
-                  <input
-                    type="text"
-                    value={vidDuration}
-                    onChange={(e) => setVidDuration(e.target.value)}
-                    placeholder="Davomiylik (mas: 03:45)"
-                    className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                  />
-                  <input
-                    type="url"
-                    required
-                    value={vidUrl}
-                    onChange={(e) => setVidUrl(e.target.value)}
-                    placeholder="https://youtube.com/... yoki https://t.me/..."
-                    className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A] sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    value={vidSummary}
-                    onChange={(e) => setVidSummary(e.target.value)}
-                    placeholder="Qisqa izoh (ixtiyoriy)"
-                    className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A] sm:col-span-2"
-                  />
-                </div>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  <div className="space-y-3 lg:col-span-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        required
+                        value={vidTitle}
+                        onChange={(e) => setVidTitle(e.target.value)}
+                        placeholder="Video sarlavhasi *"
+                        className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A] sm:col-span-2"
+                      />
+                      <input
+                        type="text"
+                        value={vidTopic}
+                        onChange={(e) => setVidTopic(e.target.value)}
+                        placeholder="Kategoriya / mavzu"
+                        className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                      />
+                      <input
+                        type="text"
+                        value={vidDuration}
+                        onChange={(e) => setVidDuration(e.target.value)}
+                        placeholder="Davomiylik (mas: 03:45)"
+                        className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                      />
+                      <input
+                        type="url"
+                        required
+                        value={vidUrl}
+                        onChange={(e) => setVidUrl(e.target.value)}
+                        placeholder="https://youtube.com/... yoki https://t.me/..."
+                        className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A] sm:col-span-2"
+                      />
+                      <input
+                        type="url"
+                        value={vidThumbUrl}
+                        onChange={(e) => setVidThumbUrl(e.target.value)}
+                        placeholder="Maxsus muqova rasm havolasi (ixtiyoriy)"
+                        className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A] sm:col-span-2"
+                      />
+                      <input
+                        type="text"
+                        value={vidSummary}
+                        onChange={(e) => setVidSummary(e.target.value)}
+                        placeholder="Qisqa izoh (ixtiyoriy)"
+                        className="h-11 rounded-xl bg-[#EEF2F6] px-3 text-sm outline-none focus:ring-2 focus:ring-[#1E3A8A] sm:col-span-2"
+                      />
+                    </div>
 
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingVideo}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F172A] px-5 text-xs font-semibold text-white hover:bg-[#1E3A8A] disabled:opacity-60"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>{savingVideo ? 'Qo‘shilmoqda...' : 'Video darsni qo‘shish'}</span>
-                  </button>
+                    {/* Cover Template Selector */}
+                    <div>
+                      <p className="mb-2 text-xs font-medium text-slate-600">
+                        Muqova shablonini tanlang (YouTube rasmi yoki maxsus URL bo‘lmasa ishlatiladi)
+                      </p>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {VIDEO_COVER_TEMPLATES.map((tpl) => {
+                          const Icon = tpl.Icon;
+                          const active = vidCoverTemplate === tpl.id;
+                          return (
+                            <button
+                              key={tpl.id}
+                              type="button"
+                              onClick={() => setVidCoverTemplate(tpl.id)}
+                              className={`flex flex-col items-start gap-1.5 rounded-xl p-2.5 text-left transition-all ring-2 ${
+                                active
+                                  ? `bg-gradient-to-br ${tpl.bgClass} text-white ring-[#0F172A] shadow-sm`
+                                  : 'bg-[#EEF2F6] text-slate-700 ring-transparent hover:bg-slate-200'
+                              }`}
+                            >
+                              <Icon className="h-4 w-4 shrink-0" />
+                              <span className="text-[11px] font-bold leading-tight">{tpl.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Live Cover Preview */}
+                  <div className="flex flex-col justify-between gap-3">
+                    <div>
+                      <p className="mb-2 text-xs font-medium text-slate-600">Muqova ko‘rinishi</p>
+                      <div className="aspect-video w-full overflow-hidden rounded-2xl shadow-md ring-1 ring-slate-200">
+                        <VideoCover
+                          title={vidTitle.trim() || 'Video dars sarlavhasi'}
+                          videoUrl={vidUrl.trim()}
+                          thumbnailUrl={vidThumbUrl.trim() || undefined}
+                          coverTemplate={vidCoverTemplate}
+                          topic={vidTopic.trim() || 'Moliyaviy savodxonlik'}
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={savingVideo}
+                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-5 text-xs font-semibold text-white hover:bg-[#1E3A8A] disabled:opacity-60"
+                    >
+                      {savingVideo ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Plus className="h-4 w-4" />
+                      )}
+                      <span>{savingVideo ? 'Saqlanmoqda...' : 'Video darsni qo‘shish'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {state.customVideos.length > 0 && (
                   <div className="divide-y divide-slate-100 border-t border-slate-100 pt-2">
                     {state.customVideos.map((vid) => (
-                      <div key={vid.id} className="flex items-start justify-between gap-4 py-3">
-                        <div className="min-w-0">
-                          <p className="text-xs text-slate-500">
-                            {vid.topic} · {vid.duration}
-                          </p>
-                          <p className="mt-0.5 text-sm font-bold text-[#0F172A]">{vid.title}</p>
-                          {vid.videoUrl && (
-                            <a
-                              href={vid.videoUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-[#1E3A8A] hover:underline"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                              <span className="truncate">{vid.videoUrl}</span>
-                            </a>
-                          )}
+                      <div key={vid.id} className="flex items-center justify-between gap-4 py-3">
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <div className="h-14 w-24 shrink-0 overflow-hidden rounded-xl ring-1 ring-slate-200">
+                            <VideoCover
+                              title={vid.title}
+                              videoUrl={vid.videoUrl}
+                              thumbnailUrl={vid.thumbnailUrl || vid.thumbnail}
+                              coverTemplate={vid.coverTemplate}
+                              topic={vid.topic}
+                              compact
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs text-slate-500">
+                              {vid.topic} · {vid.duration}
+                            </p>
+                            <p className="mt-0.5 truncate text-sm font-bold text-[#0F172A]">
+                              {vid.title}
+                            </p>
+                            {vid.videoUrl && (
+                              <a
+                                href={vid.videoUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mt-0.5 inline-flex items-center gap-1 truncate text-xs font-medium text-[#1E3A8A] hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                                <span className="truncate">{vid.videoUrl}</span>
+                              </a>
+                            )}
+                          </div>
                         </div>
                         <button
                           type="button"

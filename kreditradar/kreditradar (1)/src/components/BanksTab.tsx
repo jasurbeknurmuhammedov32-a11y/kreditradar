@@ -1,17 +1,15 @@
 import { ArrowUpDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { AdBanner, BankOffer, LoanType, NavTab } from '../types.ts';
+import {
+  bankMatchesCategory,
+  getAvailableLoanCategories,
+  getBankProducts,
+  getDisplayRateForBank,
+} from '../utils/clientStore.ts';
 import { formatPercent } from '../utils/finance.ts';
 import { AdBannerCard, isBannerActive } from './AdBannerCard.tsx';
 import { BankDetailSheet } from './BankDetailSheet.tsx';
-
-const CATEGORIES: Array<'Barchasi' | LoanType> = [
-  'Barchasi',
-  'Mikroqarz',
-  'Avtokredit',
-  'Ipoteka',
-  "Ta'lim",
-];
 
 interface BanksTabProps {
   banks: BankOffer[];
@@ -32,6 +30,17 @@ export function BanksTab({
   const [search, setSearch] = useState('');
   const [activeBank, setActiveBank] = useState<BankOffer | null>(null);
 
+  const dynamicCategories = useMemo<Array<'Barchasi' | LoanType>>(() => {
+    return ['Barchasi', ...getAvailableLoanCategories(banks)];
+  }, [banks]);
+
+  // Reset filter gracefully if a custom category disappears after an update
+  useEffect(() => {
+    if (selectedCategory !== 'Barchasi' && !dynamicCategories.includes(selectedCategory)) {
+      setSelectedCategory('Barchasi');
+    }
+  }, [dynamicCategories, selectedCategory]);
+
   const activeBanners = useMemo(() => banners.filter(isBannerActive), [banners]);
   const topBanner = activeBanners[0];
   const inlineBanners = activeBanners.slice(1);
@@ -40,20 +49,27 @@ export function BanksTab({
     const q = search.trim().toLowerCase();
     return banks
       .filter((bank) => {
-        if (selectedCategory !== 'Barchasi' && !bank.categories.includes(selectedCategory)) {
+        if (!bankMatchesCategory(bank, selectedCategory)) {
           return false;
         }
-        if (q && !bank.name.toLowerCase().includes(q) && !bank.shortCode.toLowerCase().includes(q)) {
-          return false;
+        if (q) {
+          const products = getBankProducts(bank);
+          const matchBank =
+            bank.name.toLowerCase().includes(q) || bank.shortCode.toLowerCase().includes(q);
+          const matchProduct = products.some(
+            (p) =>
+              p.name.toLowerCase().includes(q) ||
+              p.category.toLowerCase().includes(q) ||
+              p.eligibility.toLowerCase().includes(q),
+          );
+          if (!matchBank && !matchProduct) return false;
         }
         return true;
       })
       .map((bank) => {
-        const displayRate =
-          selectedCategory === 'Barchasi'
-            ? bank.minRate
-            : bank.rates[selectedCategory] ?? bank.minRate;
-        return { bank, displayRate };
+        const { rate, maxRate, loanType } = getDisplayRateForBank(bank, selectedCategory);
+        const productCount = getBankProducts(bank).length;
+        return { bank, displayRate: rate, displayMaxRate: maxRate, displayLoanType: loanType, productCount };
       })
       .sort((a, b) => a.displayRate - b.displayRate);
   }, [banks, search, selectedCategory]);
@@ -71,7 +87,7 @@ export function BanksTab({
         />
       )}
 
-      {/* Search + Category Filter Bar */}
+      {/* Search + Dynamic Category Filter Bar */}
       <section className="space-y-3">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-lg">
@@ -80,7 +96,7 @@ export function BanksTab({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Bank nomi bo‘yicha qidirish (masalan, TBC, NBU, Ipoteka)..."
+              placeholder="Bank, kredit nomi yoki turini qidirish (masalan, NBU, quyosh, overdraft)..."
               className="h-12 w-full rounded-xl bg-white pl-10 pr-4 text-sm text-[#0F172A] shadow-sm outline-none ring-1 ring-slate-200/80 transition-all placeholder:text-slate-400 focus:ring-2 focus:ring-[#1E3A8A]"
             />
           </div>
@@ -94,9 +110,9 @@ export function BanksTab({
           </div>
         </div>
 
-        {/* Interactive segmented filter buttons */}
+        {/* Dynamic interactive segmented filter buttons */}
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
-          {CATEGORIES.map((cat) => {
+          {dynamicCategories.map((cat) => {
             const active = selectedCategory === cat;
             return (
               <button
@@ -139,13 +155,15 @@ export function BanksTab({
         </div>
       ) : (
         <section className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
-          {filteredBanks.map(({ bank, displayRate }, index) => {
+          {filteredBanks.map(({ bank, displayRate, displayMaxRate, displayLoanType, productCount }, index) => {
             const inlineSlotIndex =
               (index + 1) % 6 === 0 ? Math.floor((index + 1) / 6) - 1 : -1;
             const slotBanner =
               inlineSlotIndex >= 0 && inlineBanners[inlineSlotIndex]
                 ? inlineBanners[inlineSlotIndex]
                 : null;
+            const hasRange =
+              typeof displayMaxRate === 'number' && displayMaxRate > displayRate;
 
             return (
               <Fragment key={bank.id}>
@@ -165,7 +183,7 @@ export function BanksTab({
                       <div className="min-w-0">
                         <h2 className="truncate text-[15px] font-bold text-[#0F172A]">{bank.name}</h2>
                         <p className="truncate text-xs text-slate-500">
-                          #{index + 1} · {bank.orgType} · {bank.maxTermMonths} oygacha
+                          #{index + 1} · {productCount} ta dastur · {bank.maxTermMonths} oygacha
                         </p>
                       </div>
                     </div>
@@ -173,14 +191,20 @@ export function BanksTab({
                       <p className="font-mono text-lg font-bold leading-none text-[#1E3A8A] tabular-nums">
                         {formatPercent(displayRate)}
                       </p>
-                      <p className="mt-1 text-[11px] text-slate-400">yillik dan</p>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {hasRange
+                          ? `${formatPercent(displayMaxRate)} gacha`
+                          : selectedCategory === 'Barchasi'
+                            ? `${displayLoanType} dan`
+                            : 'yillik dan'}
+                      </p>
                     </div>
                   </div>
 
                   <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
                     <span className="truncate">
-                      {bank.categories.slice(0, 3).join(' · ')}
-                      {bank.categories.length > 3 ? ` +${bank.categories.length - 3}` : ''}
+                      {bank.categories.slice(0, 2).join(' · ')}
+                      {bank.categories.length > 2 ? ` +${bank.categories.length - 2}` : ''}
                     </span>
                     <span className="ml-2 inline-flex shrink-0 items-center gap-0.5 font-semibold text-[#0F172A]">
                       <span>{bank.maxAmountMln} mln</span>

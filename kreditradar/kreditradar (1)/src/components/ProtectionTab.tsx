@@ -12,8 +12,9 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { GLOSSARY_ITEMS, LETTER_TEMPLATES, QA_CARDS, VIDEO_LESSONS } from '../data/protection.ts';
+import { GLOSSARY_ITEMS, LETTER_TEMPLATES, QA_CARDS } from '../data/protection.ts';
 import type { QaCard, VideoLesson } from '../types.ts';
+import { openExternalLink, VideoCover } from './VideoCover.tsx';
 
 interface ProtectionTabProps {
   customQaCards: QaCard[];
@@ -23,7 +24,7 @@ interface ProtectionTabProps {
 
 export function ProtectionTab({ customQaCards, customVideos, onCopy }: ProtectionTabProps) {
   const allQaCards = useMemo(() => [...customQaCards, ...QA_CARDS], [customQaCards]);
-  const allVideos = useMemo(() => [...customVideos, ...VIDEO_LESSONS], [customVideos]);
+  const allVideos = useMemo(() => customVideos, [customVideos]);
 
   const [search, setSearch] = useState('');
   const [openQaId, setOpenQaId] = useState<string | null>(QA_CARDS[0].id);
@@ -156,15 +157,14 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
                         </li>
                       ))}
                     </ul>
-                    <a
-                      href={item.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openExternalLink(item.sourceUrl)}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E3A8A] hover:underline"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                       <span>{item.sourceTitle}</span>
-                    </a>
+                    </button>
                   </div>
                 )}
               </div>
@@ -260,13 +260,13 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {filteredVideos.map((vid) => {
-            const thumbSrc =
-              vid.thumbnail && !vid.thumbnail.startsWith('/src/')
-                ? vid.thumbnail
-                : VIDEO_LESSONS[0].thumbnail;
-            return (
+        {filteredVideos.length === 0 ? (
+          <div className="kr-card p-6 text-center text-xs text-slate-500">
+            Hozircha video darslar qo‘shilmagan. Admin paneldan YouTube yoki Telegram video havolasini qo‘shishingiz mumkin.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {filteredVideos.map((vid) => (
               <button
                 key={vid.id}
                 type="button"
@@ -274,13 +274,14 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
                 className="kr-card kr-card-hover overflow-hidden text-left"
               >
                 <div className="relative aspect-video w-full overflow-hidden bg-slate-900">
-                  <img
-                    src={thumbSrc}
-                    alt={vid.title}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
+                  <VideoCover
+                    title={vid.title}
+                    videoUrl={vid.videoUrl}
+                    thumbnailUrl={vid.thumbnailUrl || vid.thumbnail}
+                    coverTemplate={vid.coverTemplate}
+                    topic={vid.topic}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent" />
                   <div className="absolute inset-0 flex items-center justify-center">
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/90 text-[#0F172A] shadow-lg backdrop-blur-sm">
                       <Play className="h-5 w-5 fill-current pl-0.5" />
@@ -295,9 +296,9 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
                   <h3 className="mt-1 text-sm font-bold leading-snug text-[#0F172A]">{vid.title}</h3>
                 </div>
               </button>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* 4. Glossary (with 10 newly added banking terms) */}
@@ -356,15 +357,12 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative aspect-video w-full bg-[#0F172A]">
-              <img
-                src={
-                  activeVideo.thumbnail && !activeVideo.thumbnail.startsWith('/src/')
-                    ? activeVideo.thumbnail
-                    : VIDEO_LESSONS[0].thumbnail
-                }
-                alt={activeVideo.title}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover opacity-85"
+              <VideoCover
+                title={activeVideo.title}
+                videoUrl={activeVideo.videoUrl}
+                thumbnailUrl={activeVideo.thumbnailUrl || activeVideo.thumbnail}
+                coverTemplate={activeVideo.coverTemplate}
+                topic={activeVideo.topic}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
               <button
@@ -397,15 +395,14 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
               </div>
               <div className="flex flex-wrap gap-2">
                 {activeVideo.videoUrl && (
-                  <a
-                    href={activeVideo.videoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => openExternalLink(activeVideo.videoUrl!)}
                     className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0F172A]"
                   >
                     <ExternalLink className="h-4 w-4" />
                     <span>Videoni ochish</span>
-                  </a>
+                  </button>
                 )}
                 <button
                   type="button"

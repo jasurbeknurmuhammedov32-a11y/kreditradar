@@ -217,47 +217,7 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
   },
 ];
 
-export const VIDEO_LESSONS: VideoLesson[] = [
-  {
-    id: 'vid-1',
-    title: 'Annuitet va Differensial: qaysi birida millionlab so‘m tejaysiz?',
-    duration: '04:20',
-    topic: 'Foiz va jadval',
-    summary: '100 mln so‘mlik kredit misolida ikki to‘lov usulining farqi va muddatidan oldin qisman yopish strategiyasi.',
-    keyTakeaways: [
-      'Differensial usulda birinchi oylardagi yuk yuqoriroq bo‘lsa ham, umumiy ortiqcha to‘lov kamroq chiqadi.',
-      'Annuitetda kreditni birinchi yilda qisman muddatidan oldin yopish eng katta tejamkorlik beradi.',
-      'Bankda “muddatni qisqartirish” va “oylik to‘lovni kamaytirish” variantlarini har doim taqqoslang.',
-    ],
-    thumbnail: '/src/assets/images/video_thumb_interest_1798143843993.jpg',
-  },
-  {
-    id: 'vid-2',
-    title: 'Kollektor yoki bank xodimi bosim qilsa: qonuniy 5 qoida',
-    duration: '05:10',
-    topic: 'Huquqiy himoya',
-    summary: 'Tungi qo‘ng‘iroqlar, qarindoshlarga xabar berish va tahdidlarga nisbatan qonuniy javob berish tartibi.',
-    keyTakeaways: [
-      'Suhbat boshida xodimning F.I.Sh., lavozimi va rasmiy hujjat raqamini so‘rang.',
-      'Qarzdorlikka aloqasi bo‘lmagan uchinchi shaxslarga ma’lumot berish bank sirini buzish hisoblanadi.',
-      'Barcha muloqotni yozma (ariza/Telegram/email) shaklda saqlang va cbu.uz ga murojaat qiling.',
-    ],
-    thumbnail: '/src/assets/images/video_thumb_rights_1798143843495.jpg',
-  },
-  {
-    id: 'vid-3',
-    title: '“0% nasiya” ortida aslida necha foiz yashiringan?',
-    duration: '03:45',
-    topic: 'Nasiya tahlili',
-    summary: 'Telefon va maishiy texnikani bo‘lib to‘lashga olganda IRR (Newton-Raphson) orqali haqiqiy narxni aniqlash.',
-    keyTakeaways: [
-      'Bozordagi naqd narx bilan nasiya summasi orasidagi farq aslida yashirin foiz ustamasidir.',
-      '12 oylik 30% ustama ko‘pincha yillik 50%–65% samarali bank foiziga teng bo‘lib chiqadi.',
-      'Xarid qilishdan oldin KreditRadar “Nasiya tahlili” bo‘limida real YSF ni tekshiring.',
-    ],
-    thumbnail: '/src/assets/images/video_thumb_installment_1798143841377.jpg',
-  },
-];
+export const VIDEO_LESSONS: VideoLesson[] = [];
 
 export const SOS_CONTACTS: SosContact[] = [
   {
@@ -275,7 +235,7 @@ export const SOS_CONTACTS: SosContact[] = [
     id: 'sos-katm',
     name: 'KATM — Kreditga o‘z-o‘zini taqiqlash',
     role: 'Kredit tarixi va firibgarlikdan himoya',
-    url: 'https://my.gov.uz/oz/service/1191',
+    url: 'https://my.gov.uz/uz/service/1242',
     urlLabel: 'my.gov.uz orqali taqiq',
     description: 'Nomingizga ruxsatsiz onlayn kredit rasmiylashtirilmasligi uchun bepul kredit taqiqini (stop-kredit) yoqib qo‘ying.',
     accent: '#0F766E',

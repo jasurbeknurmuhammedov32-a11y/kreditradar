@@ -1,20 +1,37 @@
 import {
   AlertTriangle,
   Calculator,
+  CalendarClock,
+  CheckCircle2,
   ExternalLink,
   FileText,
   Phone,
+  ShieldCheck,
+  UserCheck,
   X,
 } from 'lucide-react';
-import { useEffect } from 'react';
-import type { BankOffer, LoanType } from '../types.ts';
+import { useEffect, useMemo } from 'react';
+import type { BankOffer, LoanProduct, LoanType } from '../types.ts';
+import {
+  canonicalizeLoanCategory,
+  getBankProducts,
+  getDisplayRateForBank,
+} from '../utils/clientStore.ts';
 import { formatPercent } from '../utils/finance.ts';
+import { openExternalLink } from './VideoCover.tsx';
 
 interface BankDetailSheetProps {
   bank: BankOffer;
   selectedCategory: LoanType | 'Barchasi';
   onClose: () => void;
   onCalculate: (rate: number, bankName: string, loanType: LoanType) => void;
+}
+
+function formatRateRange(product: LoanProduct): string {
+  if (typeof product.maxRate === 'number' && product.maxRate > product.minRate) {
+    return `${formatPercent(product.minRate)} – ${formatPercent(product.maxRate)}`;
+  }
+  return formatPercent(product.minRate);
 }
 
 export function BankDetailSheet({
@@ -31,12 +48,27 @@ export function BankDetailSheet({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const activeLoanType: LoanType =
-    selectedCategory !== 'Barchasi' && bank.rates[selectedCategory]
-      ? selectedCategory
-      : bank.categories[0] ?? 'Mikroqarz';
+  const { rate: activeRate, loanType: activeLoanType } = getDisplayRateForBank(
+    bank,
+    selectedCategory,
+  );
 
-  const activeRate = bank.rates[activeLoanType] ?? bank.minRate;
+  const products = useMemo(() => {
+    const list = [...getBankProducts(bank)];
+    if (selectedCategory !== 'Barchasi') {
+      const target = canonicalizeLoanCategory(selectedCategory);
+      list.sort((a, b) => {
+        const aMatch = canonicalizeLoanCategory(a.category) === target ? 0 : 1;
+        const bMatch = canonicalizeLoanCategory(b.category) === target ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+        return a.minRate - b.minRate;
+      });
+    }
+    return list;
+  }, [bank, selectedCategory]);
+
+  const targetCat =
+    selectedCategory !== 'Barchasi' ? canonicalizeLoanCategory(selectedCategory) : null;
 
   return (
     <div
@@ -47,7 +79,7 @@ export function BankDetailSheet({
       aria-labelledby="sheet-bank-name"
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl md:rounded-2xl animate-sheet-up"
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl md:rounded-2xl animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drag handle on mobile */}
@@ -66,9 +98,25 @@ export function BankDetailSheet({
               <h2 id="sheet-bank-name" className="truncate text-lg font-bold text-[#0F172A]">
                 {bank.name}
               </h2>
-              <p className="text-xs text-slate-500">
-                {bank.orgType} · Yangilangan: {bank.updatedAt}
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                <span>{bank.orgType}</span>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1">
+                  {bank.verifiedAt ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      <span className="font-medium text-emerald-700">
+                        Tasdiqlangan: {bank.verifiedAt}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CalendarClock className="h-3.5 w-3.5 text-slate-400" />
+                      <span>Yangilangan: {bank.updatedAt}</span>
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
           </div>
           <button
@@ -88,7 +136,9 @@ export function BankDetailSheet({
           {/* Key limits */}
           <div className="grid grid-cols-3 gap-3 rounded-2xl bg-[#EEF2F6] p-4">
             <div>
-              <p className="text-[11px] font-medium text-slate-500">Eng past foiz</p>
+              <p className="text-[11px] font-medium text-slate-500">
+                {selectedCategory === 'Barchasi' ? 'Asosiy stavka' : selectedCategory}
+              </p>
               <p className="mt-1 font-mono text-lg font-bold text-[#1E3A8A] tabular-nums">
                 {formatPercent(activeRate)}
               </p>
@@ -107,36 +157,103 @@ export function BankDetailSheet({
             </div>
           </div>
 
-          {/* Rates per credit type */}
-          <div>
-            <h3 className="text-sm font-semibold text-[#0F172A]">Kredit turlari bo‘yicha foiz stavkalari</h3>
-            <div className="mt-2.5 divide-y divide-slate-100 rounded-2xl bg-slate-50/70 px-4">
-              {bank.categories.map((cat) => {
-                const rate = bank.rates[cat] ?? bank.minRate;
+          {/* ALL Active Loan Products with exact conditions & eligibility */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#0F172A]">
+                Barcha faol kredit mahsulotlari ({products.length})
+              </h3>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                <span>Haqiqiy diapazon va shartlar</span>
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {products.map((product) => {
+                const isHighlighted =
+                  targetCat !== null && canonicalizeLoanCategory(product.category) === targetCat;
+                const isPublicForAll = /barcha jismoniy/i.test(product.eligibility);
+
                 return (
-                  <div key={cat} className="flex items-center justify-between py-3">
-                    <span className="text-sm font-medium text-slate-700">{cat}</span>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-sm font-bold text-[#0F172A] tabular-nums">
-                        {formatPercent(rate)} dan
+                  <div
+                    key={product.id}
+                    className={`rounded-2xl border p-4 transition-colors ${
+                      isHighlighted
+                        ? 'border-[#1E3A8A]/40 bg-blue-50/40'
+                        : 'border-slate-200/80 bg-slate-50/60'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-sm font-bold text-[#0F172A]">{product.name}</h4>
+                          <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                            {product.category}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                          <span className="font-semibold text-[#0F172A]">
+                            {product.maxAmountMln} mln so‘mgacha
+                          </span>
+                          <span>·</span>
+                          <span>{product.maxTermMonths} oygacha</span>
+                          {typeof product.downPaymentPct === 'number' && product.downPaymentPct > 0 && (
+                            <>
+                              <span>·</span>
+                              <span>Boshlang‘ich: {product.downPaymentPct}%</span>
+                            </>
+                          )}
+                          {typeof product.graceMonths === 'number' && product.graceMonths > 0 && (
+                            <>
+                              <span>·</span>
+                              <span>Imtiyozli: {product.graceMonths} oy</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <p className="font-mono text-[15px] font-bold text-[#1E3A8A] tabular-nums">
+                          {formatRateRange(product)}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onCalculate(product.minRate, `${bank.name} — ${product.name}`, product.category)}
+                          className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#0F172A] hover:text-[#1E3A8A] whitespace-nowrap"
+                        >
+                          <Calculator className="h-3 w-3" />
+                          <span>Hisoblash</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`mt-2.5 flex items-start gap-2 rounded-xl px-3 py-2 text-xs leading-snug ${
+                        isPublicForAll
+                          ? 'bg-emerald-50/80 text-emerald-900'
+                          : 'bg-white text-slate-700 ring-1 ring-slate-200/70'
+                      }`}
+                    >
+                      <UserCheck
+                        className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                          isPublicForAll ? 'text-emerald-600' : 'text-[#1E3A8A]'
+                        }`}
+                      />
+                      <span className="flex-1">
+                        <span className="font-semibold">Shart: </span>
+                        {product.eligibility}
+                        {product.sourceNote && (
+                          <span className="ml-1.5 text-[11px] text-slate-400">
+                            ({product.sourceNote})
+                          </span>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onCalculate(rate, bank.name, cat)}
-                        className="text-xs font-semibold text-[#1E3A8A] transition-colors hover:text-[#0F172A] whitespace-nowrap"
-                      >
-                        Hisoblash
-                      </button>
                     </div>
                   </div>
                 );
               })}
             </div>
-            {bank.graceMonths > 0 && (
-              <p className="mt-2 text-xs text-slate-500">
-                Imtiyozli davr: {bank.graceMonths} oygacha (dastur turiga bog‘liq).
-              </p>
-            )}
           </div>
 
           {/* Required documents */}
@@ -174,15 +291,14 @@ export function BankDetailSheet({
               <span className="font-mono tabular-nums">{bank.phone}</span>
             </a>
             {bank.website && (
-              <a
-                href={bank.website}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => openExternalLink(bank.website)}
                 className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#EEF2F6] px-3.5 py-2 font-semibold text-[#0F172A] transition-colors hover:bg-slate-200"
               >
                 <ExternalLink className="h-3.5 w-3.5 text-[#1E3A8A]" />
                 <span>Rasmiy sayt</span>
-              </a>
+              </button>
             )}
           </div>
         </div>
