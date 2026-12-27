@@ -23,7 +23,7 @@ import {
 import { type ContentPostMode, stripMarkdown } from './infographic.ts';
 
 const GEMINI_REST_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-const PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const PRIMARY_MODEL = 'gemini-2.5-flash';
 const AUTO_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const MANUAL_SYNC_COOLDOWN_MS = 15 * 1000;
 
@@ -276,7 +276,7 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
-function formatTashkentDateTime(date: Date): { dateOnly: string; dateTime: string } {
+function formatTashkentDateTime(date: Date): { dateOnly: string; dateDot: string; dateTime: string } {
   try {
     const formatter = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Tashkent',
@@ -289,11 +289,38 @@ function formatTashkentDateTime(date: Date): { dateOnly: string; dateTime: strin
     });
     const parts = Object.fromEntries(formatter.formatToParts(date).map((p) => [p.type, p.value]));
     const dateOnly = `${parts.year}-${parts.month}-${parts.day}`;
-    return { dateOnly, dateTime: `${dateOnly} ${parts.hour}:${parts.minute}` };
+    const dateDot = `${parts.day}.${parts.month}.${parts.year}`;
+    return { dateOnly, dateDot, dateTime: `${dateOnly} ${parts.hour}:${parts.minute}` };
   } catch {
     const iso = date.toISOString();
-    return { dateOnly: iso.slice(0, 10), dateTime: `${iso.slice(0, 10)} ${iso.slice(11, 16)}` };
+    const y = iso.slice(0, 4);
+    const m = iso.slice(5, 7);
+    const d = iso.slice(8, 10);
+    return {
+      dateOnly: iso.slice(0, 10),
+      dateDot: `${d}.${m}.${y}`,
+      dateTime: `${iso.slice(0, 10)} ${iso.slice(11, 16)}`,
+    };
   }
+}
+
+function stripMarkdownKeepLinks(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/```[a-zA-Z]*\n?/g, '').replace(/```/g, ''))
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/\*(?!\s)(.*?)(?<!\s)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .replace(/\*{2,}/g, '')
+    .replace(/#{2,}/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function validateNumberInRange(val: unknown, min: number, max: number): number | null {
@@ -438,9 +465,10 @@ FAQAT va FAQAT shu mavzu haqida yozing! O‘zingizdan boshqa shablon mavzularga 
     : `Admin mavzu kiritmadi, shuning uchun O‘zbekiston aholisi uchun hozirgi dolzarb kredit, moliyaviy xavfsizlik yoki iste’molchi huquqi mavzusini tanlang.`;
 
   const spellingRule = `O‘ZBEK TILI IMLO VA KOPIRAYTING QOIDASI:
-- 100% grammatik jihatdan to‘g‘ri, tabiiy o‘zbek lotin alifbosida yozing (o‘, g‘, sh, ch, tutuq belgisi ’ to‘g‘ri ishlatilsin).
-- Admin yozgan mavzuda imlo xatolar bo‘lsa (masalan: "Fribgarlar" -> "Firibgarlar", "kredid" -> "kredit", "banq" -> "bank", "talim" -> "ta’lim"), ularni darhol to‘g‘ri shaklga keltiring!
-- Bir xil qolipdagi takrorlanuvchi kirish gaplardan ("Diqqat! Bilasizmi?", "Hamma ham bilmaydigan sir") saqlaning — har safar mavzuga mos jonli va yangi kopirayterlik ilgagi (hook) yozing.`;
+- 100% grammatik jihatdan xatosiz, tabiiy o‘zbek lotin alifbosida yozing (o‘, g‘, sh, ch, tutuq belgisi ’ to‘g‘ri ishlatilsin).
+- Admin yozgan mavzuda yoki o‘z matningizda imlo xatolar bo‘lsa (masalan: "to'lasnga" -> "to‘lashga", "Fribgarlar" -> "Firibgarlar", "kredid" -> "kredit", "banq" -> "bank", "talim" -> "ta’lim"), ularni albatta to‘g‘ri shaklga keltiring!
+- Bir xil qolipdagi takrorlanuvchi kirish gaplardan ("Diqqat! Bilasizmi?", "Hamma ham bilmaydigan sir") saqlaning — har safar mavzuga mos jonli va yangi kopirayterlik ilgagi (hook) yozing.
+- Texnik izohlar ("Google qidiruv cheklovi...", "API xatosi" va h.k.) UMUMAN yozmang!`;
 
   const smartNumbersRule = needsLoanMath
     ? `AQLLI RAQAMLAR QOIDASI:
@@ -619,7 +647,7 @@ TUZILISH VA QAT’IY QOIDALAR:
   };
 }
 
-// 3) AI Yurist — Xalq Posboni (broad official UZ legal sources + strict 4-section format)
+// 3) AI Yurist — Xalq Posboni (broad official UZ legal sources + natural clickable footer)
 export async function askLawyerClient(payload: {
   question?: string;
   mode?: 'suggest';
@@ -638,7 +666,7 @@ export async function askLawyerClient(payload: {
   if (!isSuggest && question.length < 5) {
     throw new Error('Yuridik savolni batafsilroq kiriting.');
   }
-  const { dateTime } = formatTashkentDateTime(new Date());
+  const { dateDot } = formatTashkentDateTime(new Date());
 
   const result = await callGeminiWithSearchFallback({
     trySearch: true,
@@ -646,24 +674,24 @@ export async function askLawyerClient(payload: {
 
 QIDIRUV VA MANBALAR (FAQAT 2 TA SAYT BILAN CHEKLANMANG!):
 Google Search Grounding orqali barcha rasmiy O‘zbekiston huquqiy va moliyaviy manbalaridan foydalaning:
-- lex.uz (Kodekslar, Qonunlar, Prezident va Vazirlar Mahkamasi qarorlari)
-- cbu.uz (Markaziy bank nizomlari va iste’molchilar huquqlarini himoya qilish qoidalari)
-- sud.uz (Oliy sud Plenum qarorlari — kredit, garov va kafillik nizolari bo‘yicha)
-- raqobat.gov.uz (Raqobatni rivojlantirish va iste’molchilar huquqlarini himoya qilish qo‘mitasi)
-- adliya.uz / huquqiyportal.uz (Adliya vazirligi rasmiy huquqiy tushuntirishlari)
-- infokredit.uz (KATM kredit tarixi va o‘z-o‘ziga taqiq qoidalari)
-- mib.uz (Majburiy ijro byurosi tartiblari)
-- cert.uz / iiv.uz (Kiberxavfsizlik va moliyaviy firibgarlikka oid qoidalar)
+- https://lex.uz (Kodekslar, Qonunlar, Prezident va Vazirlar Mahkamasi qarorlari)
+- https://cbu.uz (Markaziy bank nizomlari va iste’molchilar huquqlarini himoya qilish qoidalari)
+- https://sud.uz (Oliy sud Plenum qarorlari — kredit, garov va kafillik nizolari bo‘yicha)
+- https://raqobat.gov.uz (Raqobatni rivojlantirish va iste’molchilar huquqlarini himoya qilish qo‘mitasi)
+- https://infokredit.uz (KATM kredit tarixi va o‘z-o‘ziga taqiq qoidalari)
+- https://adliya.uz / https://huquqiyportal.uz (Adliya vazirligi rasmiy huquqiy tushuntirishlari)
+- https://mib.uz (Majburiy ijro byurosi tartiblari)
+- https://cert.uz / https://iiv.uz (Kiberxavfsizlik va moliyaviy firibgarlikka oid qoidalar)
 
-QAT’IY FAKT-CHEKING QOIDASI:
+QAT’IY FAKT-CHEKING VA IMLO QOIDASI:
 - HECH QACHON o‘zingdan qonun moddasi raqami, hujjat sanasi yoki soxta havola to‘qib chiqarma!
-- Faqat jonli qidiruv orqali rasmiy manbadan aniq tasdiqlangan hujjat nomi, moddasi/bandi va havolasini keltir.
+- Faqat rasmiy manbadan aniq tasdiqlangan hujjat nomi, moddasi/bandi va havolasini keltir.
 - Agar biror modda raqami aniq tasdiqlanmasa, taxmin qilmasdan ochiq yozing: "Aniq modda raqami qo‘shimcha rasmiy tekshirish talab etadi."
-- Savol bank/kredit/kafillik/garov/KATM/MIB/moliyaviy firibgarlikdan tashqarida bo‘lsa ham, buni xushmuomala eslatib, moliyaviy-huquqiy nuqtai nazardan qisqa javob bering.
-- 100% grammatik jihatdan to‘g‘ri o‘zbek lotin alifbosida yozing (savoldagi imlo xatolarini sarlavhada tuzating).
+- Texnik ogohlantirishlar ("Google qidiruv cheklovi sabab..." va h.k.) UMUMAN yozmang!
+- 100% grammatik jihatdan xatosiz o‘zbek lotin alifbosida yozing (imlo xatolarini, masalan: "to'lasnga" -> "to‘lashga", "fribgar" -> "firibgar" kabi so‘zlarni to‘liq to‘g‘rilang).
 
-FORMAT QOIDASI (Hech qanday Markdown belgisi — ###, **, *, __, ---, # ISHLATMANG):
-Javobni aniq quyidagi 4 ta belgi bilan ajrating. [MAQOLA] ichida esa AYNAN 4 ta raqamlangan bo‘lim bo‘lishi SHART:
+FORMAT QOIDASI (###, **, *, __, ---, # ISHLATMANG; faqat havolalarda [Manba nomi](https://...) formatidan foydalaning):
+"4. Tekshirilgan vaqt" degan sun’iy sarlavha UMUMAN yozmang! Javobning eng oxirida faqat tabiiy manba qatori tursin:
 
 [SARLAVHA]
 (Imlosi to‘g‘rilangan, qisqa va aniq savol yoki mavzu nomi — 1 qator)
@@ -673,13 +701,12 @@ Javobni aniq quyidagi 4 ta belgi bilan ajrating. [MAQOLA] ichida esa AYNAN 4 ta 
 (Oddiy fuqaro darhol tushunadigan aniq va to‘g‘ridan-to‘g‘ri huquqiy xulosa.)
 
 2. Rasmiy manbalar
-(Haqiqiy qonunlar, Markaziy bank nizomlari, Oliy sud Plenum qarorlari, modda/bandlar va ishlaydigan rasmiy URL havolalar.)
+(Haqiqiy qonunlar, Markaziy bank nizomlari, Oliy sud Plenum qarorlari va bosiladigan [Manba nomi](https://...) havolalari.)
 
 3. To‘g‘ri yo‘l
 (Bosqichma-bosqich aniq harakatlar rejasi: 1-qadam, 2-qadam, 3-qadam — kimga va qaysi rasmiy kanal orqali murojaat qilish.)
 
-4. Tekshirilgan vaqt
-${dateTime}
+📚 Rasmiy manba: [Manba nomi](https://lex.uz) · ${dateDot} holatiga ko‘ra
 
 [SKRIPT]
 (Fuqaro bank xodimi yoki kollektorga telefonda to‘g‘ridan-to‘g‘ri o‘qib berishi uchun birinchi shaxsdan yozilgan 3-4 jumlali xotirjam va qat’iy javob skripti.)
@@ -689,7 +716,7 @@ ${dateTime}
     parts: [
       {
         text: isSuggest
-          ? 'O‘zbekistonda hozir aholi eng ko‘p duch kelayotgan dolzarb kredit, kafillik, garov, KATM, MIB yoki moliyaviy firibgarlik muammolaridan 1 tasini tanlang va belgilangan 4 bo‘limli formatda javob bering.'
+          ? 'O‘zbekistonda hozir aholi eng ko‘p duch kelayotgan dolzarb kredit, kafillik, garov, KATM, MIB yoki moliyaviy firibgarlik muammolaridan 1 tasini tanlang va belgilangan tabiiy formatda javob bering.'
           : question,
       },
     ],
@@ -705,21 +732,30 @@ ${dateTime}
       const idx = after.indexOf(`[${nt}]`);
       if (idx !== -1 && idx < endIdx) endIdx = idx;
     }
-    return stripMarkdown(after.slice(0, endIdx));
+    return stripMarkdownKeepLinks(after.slice(0, endIdx));
   };
 
   const headline =
-    grab('SARLAVHA', ['MAQOLA', 'SKRIPT', 'ASOS']) ||
+    stripMarkdown(grab('SARLAVHA', ['MAQOLA', 'SKRIPT', 'ASOS'])) ||
     (isSuggest ? 'Huquqiy himoya bo‘yicha dolzarb javob' : question.slice(0, 95));
-  let article = grab('MAQOLA', ['SKRIPT', 'ASOS']) || stripMarkdown(rawOutput);
-  if (!/4\.\s*Tekshirilgan vaqt/i.test(article)) {
-    article = `${article.trim()}\n\n4. Tekshirilgan vaqt\n${dateTime}`;
+  let article = (grab('MAQOLA', ['SKRIPT', 'ASOS']) || stripMarkdownKeepLinks(rawOutput))
+    .replace(/\n*\s*4\.\s*Tekshirilgan vaqt[\s\S]*$/i, '')
+    .trim();
+
+  const primarySrc = result.sources[0];
+  const footerLinkLabel = primarySrc?.title
+    ? primarySrc.title.replace(/[\[\]]/g, '').trim()
+    : 'Lex.uz / CBU.uz';
+  const footerLinkUrl = primarySrc?.url || 'https://lex.uz';
+  if (!/📚\s*Rasmiy manba:/i.test(article)) {
+    article = `${article}\n\n📚 Rasmiy manba: [${footerLinkLabel}](${footerLinkUrl}) · ${dateDot} holatiga ko‘ra`;
   }
+
   const script =
-    grab('SKRIPT', ['ASOS']) ||
+    stripMarkdown(grab('SKRIPT', ['ASOS'])) ||
     'Iltimos, to‘liq F.I.Sh.ingiz va lavozimingizni ayting. Ushbu talabingizni menga rasmiy yozma shaklda yuborishingizni so‘rayman. Og‘zaki bosim asosida qaror qabul qilmayman va kerak bo‘lsa Markaziy bankka (71 200-00-44) murojaat qilaman.';
   const scriptLegalNote =
-    grab('ASOS', []) || 'Rasmiy manbadan qo‘shimcha tekshirish talab etiladi.';
+    stripMarkdown(grab('ASOS', [])) || 'Rasmiy manbadan qo‘shimcha tekshirish talab etiladi.';
 
   return {
     headline,
@@ -727,8 +763,8 @@ ${dateTime}
     script,
     scriptLegalNote,
     sources: result.sources,
-    date: dateTime,
-    verifiedAt: dateTime,
+    date: `${dateDot} holatiga ko‘ra`,
+    verifiedAt: `${dateDot} holatiga ko‘ra`,
     usedFallback: result.usedFallback,
   };
 }
@@ -1314,7 +1350,7 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mimeType });
 }
 
-const DEFAULT_TELEGRAM_APP_URL = 'https://t.me/kredit_radar_bot?startapp=home';
+const DEFAULT_TELEGRAM_APP_URL = 'https://t.me/kredit_radar_bot/app';
 
 export async function publishToTelegramClient(params: {
   channelUsername: string;
@@ -1339,7 +1375,7 @@ export async function publishToTelegramClient(params: {
   const chatId = rawCh.startsWith('@') || /^-?\d+$/.test(rawCh) ? rawCh : `@${rawCh}`;
   const candidateUrl = (params.buttonUrl ?? '').trim();
   const buttonUrl =
-    /^https:\/\/t\.me\/[A-Za-z0-9_]+(\?.*)?$/i.test(candidateUrl)
+    /^https:\/\/t\.me\/[A-Za-z0-9_]+(\/[A-Za-z0-9_]+)?(\?.*)?$/i.test(candidateUrl)
       ? candidateUrl
       : DEFAULT_TELEGRAM_APP_URL;
   const replyMarkup = {
@@ -1419,13 +1455,32 @@ export async function sendTelegramReminderClient(params: {
       text: params.message.slice(0, 3900),
     }),
   });
-  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    error_code?: number;
+    description?: string;
+  };
   if (!res.ok || !data.ok) {
     const desc = data.description || '';
+    const errCode = data.error_code ?? res.status;
+    if (
+      errCode === 403 ||
+      /forbidden|can't initiate|bot was blocked|user is deactivated/i.test(desc)
+    ) {
+      const err = new Error(
+        'Xabar yuborib bo‘lmadi: avval botda /start tugmasini bosing.',
+      ) as Error & { status?: number; code?: string };
+      err.status = 403;
+      err.code = 'TELEGRAM_FORBIDDEN';
+      throw err;
+    }
     if (/chat not found/i.test(desc)) {
-      throw new Error(
+      const err = new Error(
         'Xabar yuborilmadi: Foydalanuvchi botga /start bosmagan yoki bu test murojaati.',
-      );
+      ) as Error & { status?: number; code?: string };
+      err.status = errCode;
+      err.code = 'TELEGRAM_CHAT_NOT_FOUND';
+      throw err;
     }
     throw new Error(
       `Telegram xabar yuborib bo‘lmadi: ${desc || 'Avval botga /start bosilganini tekshiring.'}`,

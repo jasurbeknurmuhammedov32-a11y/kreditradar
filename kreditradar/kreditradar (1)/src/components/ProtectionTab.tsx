@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { GLOSSARY_ITEMS, LETTER_TEMPLATES, QA_CARDS } from '../data/protection.ts';
 import type { QaCard, VideoLesson } from '../types.ts';
 import { openExternalLink, VideoCover } from './VideoCover.tsx';
+import { LinkedText } from './LinkedText.tsx';
 
 interface ProtectionTabProps {
   customQaCards: QaCard[];
@@ -158,7 +159,7 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
                       {item.details.map((line, i) => (
                         <li key={i} className="flex items-start gap-2.5">
                           <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#1E3A8A]" />
-                          <span className="leading-relaxed">{line}</span>
+                          <LinkedText text={line} className="leading-relaxed break-words" />
                         </li>
                       ))}
                     </ul>

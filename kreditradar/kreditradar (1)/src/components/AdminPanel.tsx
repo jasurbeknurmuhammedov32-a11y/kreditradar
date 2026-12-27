@@ -78,6 +78,7 @@ import {
   stripMarkdown,
 } from '../utils/infographic.ts';
 import { BrandLogo } from './BrandLogo.tsx';
+import { LinkedText } from './LinkedText.tsx';
 import { VIDEO_COVER_TEMPLATES, VideoCover } from './VideoCover.tsx';
 
 type AdminTab = 'overview' | 'banks' | 'studio' | 'settings';
@@ -369,7 +370,7 @@ export function AdminPanel({
     try {
       const data = await askLawyerClient({ question: appeal.message });
       const cleanHead = stripMarkdown(data.headline || appeal.message.slice(0, 110));
-      const cleanArticle = stripMarkdown(data.article || '');
+      const cleanArticle = data.article || '';
       const validSources: GroundedSource[] = data.sources.filter(
         (s) => s?.url && isSafeHttpUrl(s.url),
       );
@@ -377,11 +378,7 @@ export function AdminPanel({
       setReplyText(cleanArticle);
       setReplySources(validSources);
       setReplyDate(data.verifiedAt || data.date);
-      onToast(
-        data.usedFallback
-          ? 'AI Yurist javob tayyorladi (standart rejim — tekshirib yuboring).'
-          : 'AI Yurist rasmiy manbalarga tayangan javob tayyorladi!',
-      );
+      onToast('AI Yurist javob tayyorladi!');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'AI Yurist javob tayyorlashda xatolik.');
     } finally {
@@ -637,9 +634,6 @@ export function AdminPanel({
       });
       setViralInfographicUrl(card.dataUrl);
       setGeneratedTheme(card.themeId);
-      if (data.usedFallback) {
-        onToast('Google qidiruv cheklovi sabab standart gemini-3.5-flash-lite rejimi ishlatildi.');
-      }
     } catch (err) {
       setViralError(err instanceof Error ? err.message : 'Kontent yaratishda xatolik.');
     } finally {
@@ -659,7 +653,7 @@ export function AdminPanel({
     try {
       const data = await askLawyerClient(payload);
       const cleanHead = stripMarkdown(data.headline || payload.question || 'Huquqiy tahlil');
-      const cleanArticle = stripMarkdown(data.article || '');
+      const cleanArticle = data.article || '';
       const cleanScript = stripMarkdown(data.script || '');
       const cleanNote = stripMarkdown(data.scriptLegalNote || '');
       const dateStr = data.verifiedAt || data.date || new Date().toISOString().slice(0, 10);
@@ -676,9 +670,6 @@ export function AdminPanel({
       setLawyerLegalNote(cleanNote);
       setLawyerSources(validSources);
       setLawyerDate(dateStr);
-      if (data.usedFallback) {
-        onToast('Google qidiruv cheklovi sabab standart gemini-3.5-flash-lite rejimi ishlatildi.');
-      }
     } catch (err) {
       setLawyerError(err instanceof Error ? err.message : 'Javob olishda xatolik.');
     } finally {
@@ -731,7 +722,7 @@ export function AdminPanel({
       const next = addProtectionPostLocally({
         category,
         question,
-        content: stripMarkdown(content),
+        content,
         sourceTitle: primarySource ? formatSourceLabel(primarySource) : 'Rasmiy manba (lex.uz / cbu.uz)',
         sourceUrl: primarySource ? primarySource.url : 'https://cbu.uz/oz/consumer-protection/',
         date,
@@ -1973,8 +1964,8 @@ export function AdminPanel({
                         </button>
                       </div>
 
-                      <div className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#EEF2F6] p-4 text-xs leading-relaxed text-[#0F172A]">
-                        {lawyerArticle}
+                      <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#EEF2F6] p-4 text-xs leading-relaxed text-[#0F172A] break-words">
+                        <LinkedText text={lawyerArticle} />
                       </div>
 
                       {lawyerScript && (
@@ -2215,7 +2206,7 @@ export function AdminPanel({
                               compact
                             />
                           </div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1 overflow-hidden">
                             <p className="text-xs text-slate-500">
                               {vid.topic} · {vid.duration}
                             </p>
@@ -2227,10 +2218,10 @@ export function AdminPanel({
                                 href={vid.videoUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="mt-0.5 inline-flex items-center gap-1 truncate text-xs font-medium text-[#1E3A8A] hover:underline"
+                                className="mt-0.5 flex max-w-full min-w-0 items-center gap-1 overflow-hidden text-xs font-medium text-[#1E3A8A] hover:underline"
                               >
                                 <ExternalLink className="h-3 w-3 shrink-0" />
-                                <span className="truncate">{vid.videoUrl}</span>
+                                <span className="min-w-0 flex-1 truncate break-all">{vid.videoUrl}</span>
                               </a>
                             )}
                           </div>
@@ -2610,11 +2601,10 @@ export function AdminPanel({
                   </div>
                 </div>
                 <p className="rounded-xl bg-[#EEF2F6] px-3.5 py-2.5 text-xs text-slate-600">
-                  Ilova 100% statik rejimda ishlaydi (backend/API server talab qilinmaydi). Asosiy
-                  model — <strong>gemini-3.5-flash-lite</strong> (agar 404 xatosi chiqsa, aktiv
-                  flash model avtomatik tanlanadi). Vercelda{' '}
-                  <strong>VITE_GEMINI_API_KEY</strong> muhit o‘zgaruvchisini ham kiritishingiz
-                  mumkin.
+                  Asosiy model — <strong>gemini-2.5-flash</strong> (Google Search Grounding bilan;
+                  agar model topilmasa aktiv flash model avtomatik tanlanadi). Vercelda{' '}
+                  <strong>VITE_GEMINI_API_KEY</strong> va <strong>VITE_TELEGRAM_BOT_TOKEN</strong>{' '}
+                  muhit o‘zgaruvchilarini kiritishingiz mumkin.
                 </p>
               </div>
 

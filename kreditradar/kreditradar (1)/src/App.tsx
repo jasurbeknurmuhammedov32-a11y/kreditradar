@@ -419,7 +419,7 @@ export default function App() {
 
       {/* Non-blocking Toast */}
       {toast && (
-        <div className="fixed bottom-22 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-xs font-semibold text-white shadow-xl md:bottom-6 animate-pop-in whitespace-nowrap">
+        <div className="fixed bottom-22 left-1/2 z-50 w-max max-w-[92vw] -translate-x-1/2 mx-auto rounded-xl bg-[#0F172A] px-4 py-2.5 text-center text-xs font-semibold leading-snug text-white shadow-xl break-words md:bottom-6 animate-pop-in">
           {toast}
         </div>
       )}

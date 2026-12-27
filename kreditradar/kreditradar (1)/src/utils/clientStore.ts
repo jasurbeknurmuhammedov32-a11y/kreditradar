@@ -861,7 +861,13 @@ export function addProtectionPostLocally(input: {
   date: string;
 }): PublicAppState {
   const store = loadClientState();
-  const cleanText = stripMarkdown(input.content);
+  const cleanText = input.content
+    .replace(/\r\n/g, '\n')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\*(?!\s)(.*?)(?<!\s)\*/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
   const cleanTitle = stripMarkdown(input.question);
   const paragraphs = cleanText
     .split('\n')

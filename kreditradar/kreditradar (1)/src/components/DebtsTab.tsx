@@ -196,7 +196,27 @@ export function DebtsTab({ telegramUser, onToast }: DebtsTabProps) {
       setReminderNotice({ kind: 'ok', text: okMsg });
       onToast(okMsg);
     } catch (err) {
+      const status = (err as { status?: number; code?: string })?.status;
+      const code = (err as { code?: string })?.code;
       const errMsg = err instanceof Error ? err.message : 'Telegram xabar yuborib bo‘lmadi.';
+      if (status === 403 || code === 'TELEGRAM_FORBIDDEN' || /403|forbidden|can't initiate/i.test(errMsg)) {
+        const botLink = 'https://t.me/kredit_radar_bot?start=reminders';
+        const redirectMsg =
+          'Eslatmalarni yoqish uchun Telegram botda /start tugmasini bosing — botga yo‘naltirilmoqdasiz.';
+        setReminderNotice({ kind: 'err', text: redirectMsg });
+        onToast(redirectMsg);
+        const tgWebApp = (
+          window as unknown as {
+            Telegram?: { WebApp?: { openTelegramLink?: (url: string) => void } };
+          }
+        ).Telegram?.WebApp;
+        if (tgWebApp?.openTelegramLink) {
+          tgWebApp.openTelegramLink(botLink);
+        } else {
+          window.location.href = botLink;
+        }
+        return;
+      }
       setReminderNotice({ kind: 'err', text: errMsg });
       onToast(errMsg);
     } finally {
@@ -210,7 +230,7 @@ export function DebtsTab({ telegramUser, onToast }: DebtsTabProps) {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-28">
       {/* Top summary KPIs */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl bg-[#0F172A] p-5 text-white shadow-sm">
@@ -273,18 +293,14 @@ export function DebtsTab({ telegramUser, onToast }: DebtsTabProps) {
           type="button"
           disabled={reminderLoading}
           onClick={handleSendTestReminder}
-          className="inline-flex h-12 items-center gap-2 rounded-xl bg-[#1E3A8A] px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0F172A] disabled:opacity-60"
+          className="inline-flex h-12 items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-semibold text-slate-950 shadow-sm transition-colors hover:bg-amber-600 active:scale-[0.98] disabled:opacity-60"
         >
           {reminderLoading ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <Bell className="h-4 w-4" />
           )}
-          <span>
-            {reminderLoading
-              ? 'Xabar yuborilmoqda...'
-              : 'Eslatmalarni yoqish / Sinov xabari yuborish'}
-          </span>
+          <span>{reminderLoading ? 'Xabar yuborilmoqda...' : '🔔 Eslatmalarni yoqish'}</span>
         </button>
       </div>
 
