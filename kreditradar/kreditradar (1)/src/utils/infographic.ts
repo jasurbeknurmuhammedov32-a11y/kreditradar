@@ -126,6 +126,66 @@ function wrapLines(
   return finalLines;
 }
 
+/**
+ * Wraps text strictly WITHOUT cutting off with ellipsis by shrinking font size down to minSize.
+ */
+function wrapLinesStrict(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string[] {
+  const paragraphs = text.split('\n').map((p) => p.trim()).filter(Boolean);
+  const lines: string[] = [];
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width <= maxWidth) {
+        current = test;
+      } else {
+        if (current) lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
+
+function fitWrappedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+  startSize: number,
+  minSize: number,
+  fontWeight: number | string,
+  fontFamily: string,
+  lineHeightRatio = 1.24,
+): { lines: string[]; fontSize: number; lineHeight: number } {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  for (let size = startSize; size >= minSize; size -= 1) {
+    ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
+    const lines = wrapLinesStrict(ctx, clean, maxWidth);
+    const allFitWidth = lines.every((l) => ctx.measureText(l).width <= maxWidth + 0.5);
+    if (lines.length <= maxLines && allFitWidth) {
+      return {
+        lines,
+        fontSize: size,
+        lineHeight: Math.round(size * lineHeightRatio),
+      };
+    }
+  }
+  ctx.font = `${fontWeight} ${minSize}px ${fontFamily}`;
+  const fallback = wrapLinesStrict(ctx, clean, maxWidth);
+  return {
+    lines: fallback.slice(0, maxLines),
+    fontSize: minSize,
+    lineHeight: Math.round(minSize * lineHeightRatio),
+  };
+}
+
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -622,9 +682,26 @@ function drawVectorIllustration(
 }
 
 function deriveKeyPoints(headline: string, bodyText: string, explicitPoints?: string[]): string[] {
+  const normText = (s: string) =>
+    stripMarkdown(s)
+      .toLowerCase()
+      .replace(/^(savol|javob|❓\s*savol|✅\s*javob)\s*:\s*/i, '')
+      .replace(/[^a-z0-9o‘g‘а-яё]/gi, '');
+  const normHead = normText(headline);
+  const isDuplicateOfHeadline = (candidate: string) => {
+    const nc = normText(candidate);
+    if (!nc || !normHead) return false;
+    return nc === normHead || (nc.length > 14 && (normHead.includes(nc) || nc.includes(normHead)));
+  };
+
   const cleanedExplicit = (explicitPoints || [])
-    .map((p) => stripMarkdown(p).replace(/^[•\-*\d.)\s]+/, '').trim())
-    .filter((p) => p.length > 6);
+    .map((p) =>
+      stripMarkdown(p)
+        .replace(/^[•\-*\d.)\s]+/, '')
+        .replace(/^(savol|❓\s*savol)\s*:\s*/i, '')
+        .trim(),
+    )
+    .filter((p) => p.length > 6 && !isDuplicateOfHeadline(p));
   if (cleanedExplicit.length >= 3) {
     return cleanedExplicit.slice(0, 3);
   }
@@ -636,22 +713,30 @@ function deriveKeyPoints(headline: string, bodyText: string, explicitPoints?: st
 
   const sentences = cleanBody
     .split(/[\n]+|(?<=[.!?])\s+/)
-    .map((s) => s.replace(/^[•\-*\d.)\s]+/, '').trim())
-    .filter((s) => s.length >= 18 && s !== stripMarkdown(headline).trim());
+    .map((s) =>
+      s
+        .replace(/^[•\-*\d.)\s]+/, '')
+        .replace(/^(savol|javob|❓\s*savol|✅\s*javob)\s*:\s*/i, '')
+        .trim(),
+    )
+    .filter((s) => s.length >= 16 && !isDuplicateOfHeadline(s));
 
   const picked: string[] = [...cleanedExplicit];
   for (const s of sentences) {
     if (picked.length >= 3) break;
-    if (!picked.includes(s)) picked.push(s.slice(0, 120));
+    const ns = normText(s);
+    if (!picked.some((existing) => normText(existing) === ns)) {
+      picked.push(s);
+    }
   }
 
   while (picked.length < 3) {
     picked.push(
       picked.length === 0
-        ? 'Har qanday shartnomani imzolashdan oldin to‘liq qiymat (EFO) va jarimalarni tekshiring.'
+        ? 'Har qanday shartnomani imzolashdan oldin rasmiy shartlarni va majburiyatlarni tekshiring.'
         : picked.length === 1
-          ? 'Yozma talab va rasmiy bank hujjatlarini saqlab qo‘yish huquqingizni himoya qiladi.'
-          : 'Shaxsiy hisob-kitob va tekshiruv uchun KreditRadar ilovasidan bepul foydalaning.',
+          ? 'Yozma talab va rasmiy hujjatlarni saqlab qo‘yish huquqingizni himoya qiladi.'
+          : 'Shaxsiy tekshiruv va yordam uchun KreditRadar ilovasidan bepul foydalaning.',
     );
   }
 
@@ -814,7 +899,7 @@ export async function generateBrandInfographicDetailed(
   ctx.textAlign = 'center';
   ctx.fillText(truncateToWidth(ctx, badgeText, badgeW - 24), width - 64 - badgeW / 2, 86);
 
-  const cleanTitle = stripMarkdown(opts.headline).slice(0, 120);
+  const cleanTitle = stripMarkdown(opts.headline).trim();
 
   if (mode === 'visual') {
     if (layout === 'editorial') {
@@ -840,15 +925,25 @@ export async function generateBrandInfographicDetailed(
       ctx.fill();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 52px "Plus Jakarta Sans", sans-serif';
-      const headlineLines = wrapLines(ctx, cleanTitle, 640, 4);
+      const fittedHeadline = fitWrappedText(
+        ctx,
+        cleanTitle,
+        640,
+        4,
+        50,
+        28,
+        800,
+        '"Plus Jakarta Sans", sans-serif',
+        1.2,
+      );
+      ctx.font = `800 ${fittedHeadline.fontSize}px "Plus Jakarta Sans", sans-serif`;
       let hy = 318;
-      for (const line of headlineLines) {
+      for (const line of fittedHeadline.lines) {
         ctx.fillText(line, 490, hy);
-        hy += 64;
+        hy += fittedHeadline.lineHeight;
       }
 
-      const pillY = Math.max(hy + 22, 540);
+      const pillY = Math.min(Math.max(hy + 22, 540), 638);
       drawRoundedRect(ctx, 490, pillY, 390, 52, 26);
       ctx.fillStyle = 'rgba(255,255,255,0.12)';
       ctx.fill();
@@ -864,8 +959,8 @@ export async function generateBrandInfographicDetailed(
         ctx,
         illustration,
         width / 2,
-        275,
-        220,
+        270,
+        215,
         theme.accent,
         theme.accentSoft,
         theme.accentText,
@@ -873,15 +968,25 @@ export async function generateBrandInfographicDetailed(
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 50px "Plus Jakarta Sans", sans-serif';
-      const headlineLines = wrapLines(ctx, cleanTitle, width - 200, 3);
-      let hy = 456;
-      for (const line of headlineLines) {
+      const fittedHeadline = fitWrappedText(
+        ctx,
+        cleanTitle,
+        width - 180,
+        3,
+        48,
+        28,
+        800,
+        '"Plus Jakarta Sans", sans-serif',
+        1.22,
+      );
+      ctx.font = `800 ${fittedHeadline.fontSize}px "Plus Jakarta Sans", sans-serif`;
+      let hy = 446;
+      for (const line of fittedHeadline.lines) {
         ctx.fillText(line, width / 2, hy);
-        hy += 62;
+        hy += fittedHeadline.lineHeight;
       }
 
-      const pillY = Math.min(Math.max(hy + 18, 560), 626);
+      const pillY = Math.min(Math.max(hy + 18, 560), 636);
       drawRoundedRect(ctx, width / 2 - 200, pillY, 400, 50, 25);
       ctx.fillStyle = 'rgba(255,255,255,0.14)';
       ctx.fill();
@@ -890,7 +995,7 @@ export async function generateBrandInfographicDetailed(
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 19px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText('Raqamlar va tahlil — post ostida ↓', width / 2, pillY + 32);
+      ctx.fillText('Javob va tahlil — post ostida ↓', width / 2, pillY + 32);
     } else {
       // Classic split: Headline on LEFT, large vector illustration on RIGHT
       ctx.textAlign = 'left';
@@ -903,15 +1008,25 @@ export async function generateBrandInfographicDetailed(
       ctx.fillText('MUHIM SAVOL VA TAHLIL', 94, 232);
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 54px "Plus Jakarta Sans", sans-serif';
-      const headlineLines = wrapLines(ctx, cleanTitle, 610, 4);
+      const fittedHeadline = fitWrappedText(
+        ctx,
+        cleanTitle,
+        610,
+        4,
+        52,
+        28,
+        800,
+        '"Plus Jakarta Sans", sans-serif',
+        1.2,
+      );
+      ctx.font = `800 ${fittedHeadline.fontSize}px "Plus Jakarta Sans", sans-serif`;
       let hy = 304;
-      for (const line of headlineLines) {
+      for (const line of fittedHeadline.lines) {
         ctx.fillText(line, 94, hy);
-        hy += 66;
+        hy += fittedHeadline.lineHeight;
       }
 
-      const pillY = Math.max(hy + 22, 540);
+      const pillY = Math.min(Math.max(hy + 22, 540), 638);
       drawRoundedRect(ctx, 94, pillY, 390, 52, 26);
       ctx.fillStyle = 'rgba(255,255,255,0.12)';
       ctx.fill();
@@ -935,8 +1050,8 @@ export async function generateBrandInfographicDetailed(
       );
     }
   } else {
-    // --- MODE 2: TAYYOR KARTOCHKA (Full magazine card with headline + lead + 3 styled points) ---
-    drawRoundedRect(ctx, 64, 140, width - 128, 566, 28);
+    // --- MODE 2: TAYYOR KARTOCHKA (Full magazine card with headline + lead + 3 auto-fit points, ZERO truncation) ---
+    drawRoundedRect(ctx, 64, 134, width - 128, 578, 28);
     ctx.fillStyle = theme.cardBg;
     ctx.fill();
     ctx.strokeStyle = theme.cardBorder;
@@ -945,24 +1060,25 @@ export async function generateBrandInfographicDetailed(
 
     // Accent top stripe across card
     ctx.save();
-    drawRoundedRect(ctx, 64, 140, width - 128, 12, 6);
+    drawRoundedRect(ctx, 64, 134, width - 128, 12, 6);
     ctx.clip();
     ctx.fillStyle = theme.divider;
-    ctx.fillRect(64, 140, width - 128, 12);
+    ctx.fillRect(64, 134, width - 128, 12);
     ctx.restore();
 
     // Decorative illustration box inside card (switches side in editorial layout)
     const illuBoxX = layout === 'editorial' ? 104 : width - 252;
     const textStartX = layout === 'editorial' ? 286 : 104;
+    const headerTextWidth = width - 396;
     ctx.save();
-    drawRoundedRect(ctx, illuBoxX, 174, 152, 152, 24);
+    drawRoundedRect(ctx, illuBoxX, 166, 152, 152, 24);
     ctx.fillStyle = theme.numBg;
     ctx.fill();
     drawVectorIllustration(
       ctx,
       illustration,
       illuBoxX + 76,
-      250,
+      242,
       128,
       theme.accent,
       'rgba(255,255,255,0.12)',
@@ -970,39 +1086,61 @@ export async function generateBrandInfographicDetailed(
     );
     ctx.restore();
 
-    // Magazine headline
+    // Magazine headline (auto-fit font size, never cut off with ...)
     ctx.textAlign = 'left';
     ctx.fillStyle = '#0F172A';
-    ctx.font = '800 38px "Plus Jakarta Sans", sans-serif';
-    const titleLines = wrapLines(ctx, cleanTitle, width - 392, 2);
-    let y = 216;
-    for (const line of titleLines) {
+    const fittedTitle = fitWrappedText(
+      ctx,
+      cleanTitle,
+      headerTextWidth,
+      2,
+      36,
+      22,
+      800,
+      '"Plus Jakarta Sans", sans-serif',
+      1.2,
+    );
+    ctx.font = `800 ${fittedTitle.fontSize}px "Plus Jakarta Sans", sans-serif`;
+    let y = 204;
+    for (const line of fittedTitle.lines) {
       ctx.fillText(line, textStartX, y);
-      y += 46;
+      y += fittedTitle.lineHeight;
     }
 
-    // 1-2 line summary lead
+    // 1-2 line summary lead (auto-fit font size, never cut off with ...)
     const leadSource = stripMarkdown(opts.summaryText || opts.bodyText);
-    const leadLines = wrapLines(ctx, leadSource, width - 392, 2);
+    const maxLeadLines = fittedTitle.lines.length >= 2 ? 2 : 3;
+    const fittedLead = fitWrappedText(
+      ctx,
+      leadSource,
+      headerTextWidth,
+      maxLeadLines,
+      20,
+      14,
+      500,
+      '"Plus Jakarta Sans", sans-serif',
+      1.28,
+    );
     ctx.fillStyle = '#475569';
-    ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
+    ctx.font = `500 ${fittedLead.fontSize}px "Plus Jakarta Sans", sans-serif`;
     let ly = y + 8;
-    for (const line of leadLines) {
+    for (const line of fittedLead.lines) {
       ctx.fillText(line, textStartX, ly);
-      ly += 30;
+      ly += fittedLead.lineHeight;
     }
 
     // Divider line
-    const divY = 348;
+    const divY = 336;
     drawRoundedRect(ctx, 104, divY, width - 208, 2, 1);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.1)';
     ctx.fill();
 
-    // 3 Styled key points (01, 02, 03)
+    // 3 Styled key points (01, 02, 03) with taller boxes + auto-fit up to 3 lines (ZERO ... truncation!)
     const keyPoints = deriveKeyPoints(opts.headline, opts.bodyText, opts.points);
-    const rowStartY = 372;
-    const rowH = 92;
-    const rowGap = 14;
+    const rowStartY = 352;
+    const rowH = 104;
+    const rowGap = 12;
+    const pointTextMaxWidth = width - 324;
 
     keyPoints.forEach((pt, idx) => {
       const ry = rowStartY + idx * (rowH + rowGap);
@@ -1013,7 +1151,7 @@ export async function generateBrandInfographicDetailed(
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      drawRoundedRect(ctx, 122, ry + 18, 56, 56, 14);
+      drawRoundedRect(ctx, 122, ry + 24, 56, 56, 14);
       ctx.fillStyle = theme.numBg;
       ctx.fill();
 
@@ -1021,37 +1159,51 @@ export async function generateBrandInfographicDetailed(
       ctx.font = '800 24px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`0${idx + 1}`, 150, ry + 46);
+      ctx.fillText(`0${idx + 1}`, 150, ry + 52);
 
+      const fittedPoint = fitWrappedText(
+        ctx,
+        pt,
+        pointTextMaxWidth,
+        3,
+        21,
+        13,
+        600,
+        '"Plus Jakarta Sans", sans-serif',
+        1.28,
+      );
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
+      ctx.textBaseline = 'middle';
       ctx.fillStyle = '#0F172A';
-      ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
-      const pLines = wrapLines(ctx, pt, width - 320, 2);
-      if (pLines.length === 1) {
-        ctx.fillText(pLines[0], 198, ry + 54);
-      } else {
-        ctx.fillText(pLines[0], 198, ry + 39);
-        ctx.fillText(pLines[1], 198, ry + 68);
-      }
+      ctx.font = `600 ${fittedPoint.fontSize}px "Plus Jakarta Sans", sans-serif`;
+      const blockH = (fittedPoint.lines.length - 1) * fittedPoint.lineHeight;
+      const startTextY = ry + rowH / 2 - blockH / 2;
+      fittedPoint.lines.forEach((line, lIdx) => {
+        ctx.fillText(line, 198, startTextY + lIdx * fittedPoint.lineHeight);
+      });
     });
   }
 
-  // Footer exact post source (bottom-left) and brand tagline (bottom-right)
+  // Footer exact post source (bottom-left, auto-shrink if long) and brand tagline (bottom-right)
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = theme.sourceText;
-  ctx.font = '500 18px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'left';
   const rawSource = opts.sourceLabel?.trim();
   const footerSource = rawSource
     ? `${rawSource.startsWith('Manba') ? rawSource : `Manba: ${rawSource}`} · ${opts.sourceDate}`
     : `Manba: Lex.uz · CBU.uz · ${opts.sourceDate}`;
-  ctx.fillText(truncateToWidth(ctx, footerSource, width - 400), 64, 758);
+  let footerFontSize = 18;
+  ctx.font = `500 ${footerFontSize}px "Plus Jakarta Sans", sans-serif`;
+  while (footerFontSize > 12 && ctx.measureText(footerSource).width > width - 380) {
+    footerFontSize -= 1;
+    ctx.font = `500 ${footerFontSize}px "Plus Jakarta Sans", sans-serif`;
+  }
+  ctx.fillText(footerSource, 64, 760);
 
   ctx.fillStyle = theme.taglineText;
   ctx.font = '700 19px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText('Bepul moliyaviy tahlil', width - 64, 758);
+  ctx.fillText('Bepul moliyaviy tahlil', width - 64, 760);
 
   return {
     dataUrl: canvas.toDataURL('image/png'),

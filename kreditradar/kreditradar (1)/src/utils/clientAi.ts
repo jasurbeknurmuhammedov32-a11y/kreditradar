@@ -315,17 +315,17 @@ function normalizeBankKey(name: string): string {
 }
 
 const MARKETING_INSTRUCTIONS: Record<MarketingStyle, string> = {
-  AIDA: 'AIDA formulasi bo‘yicha yozing: Diqqatni tortuvchi kirish, Qiziqish uyg‘otuvchi aniq raqam, Foyda (so‘mdagi misol) va Aniq harakatga chaqiruv.',
+  AIDA: 'AIDA uslubi: Diqqatni tortuvchi o‘ziga xos kirish, qiziqish uyg‘otuvchi aniq fakt, amaliy foyda va tabiiy harakatga chaqiruv. Shablon iboralarni takrorlamang.',
   "Og'riq va Yechim":
-    'Og‘riq va Yechim uslubida yozing: avval odamlar duch keladigan real muammoni ko‘rsating, so‘ng so‘mdagi misol va qonuniy yechim bering.',
+    'Og‘riq va Yechim uslubi: avval odamlar duch keladigan real muammoni aniq ko‘rsating, so‘ng qonuniy va amaliy yechim bering.',
   'Hayratlanarli Statistika':
-    'Hayratlanarli Statistika uslubida yozing: jonli qidiruvdan olingan real MB/bank raqami bilan boshlang va oddiy oila cho‘ntagiga so‘mda qanday ta’sir qilishini tushuntiring.',
+    'Hayratlanarli Statistika uslubi: jonli qidiruvdan olingan real MB/bank yoki rasmiy statistika bilan boshlang va oddiy oila hayotiga ta’sirini sodda tushuntiring.',
   'Afsona vs Haqiqat':
-    'Afsona vs Haqiqat uslubida yozing: keng tarqalgan xato tushuncha (Afsona) va uning o‘rniga real foiz/so‘m misoli bilan isbotlangan haqiqatni (Haqiqat) qisqa ko‘rsating.',
+    'Afsona vs Haqiqat uslubi: keng tarqalgan xato tushuncha (Afsona) va uning o‘rniga rasmiy dalil bilan isbotlangan haqiqatni (Haqiqat) qisqa ko‘rsating.',
   'Tezkor Chek-list':
-    'Tezkor Chek-list uslubida yozing: odamlar darhol saqlab oladigan 3–4 ta aniq tekshiruv bandini (foiz va so‘mdagi misol bilan) berib, oxirida harakatga chaqiring.',
+    'Tezkor Chek-list uslubi: o‘quvchi darhol saqlab oladigan 3 ta aniq tekshiruv yoki himoya bandini yozing va oxirida harakatga chaqiring.',
   'Savol-Javob (Q&A)':
-    'Savol-Javob (Q&A) uslubida yozing: 1) "❓ Savol: ..." (oddiy odam hayotidan dolzarb savol), 2) "✅ Javob: ..." (sodda, tushunarli javob, real foiz stavkasi va so‘mdagi aniq hisob-kitob misoli bilan), 3) rasmiy manba.',
+    'Savol-Javob (Q&A) uslubi: admin bergan mavzuni imlosi tuzatilgan holda FAQAT savol/sarlavha sifatida ishlating; javob qismida esa savolni qaytarmasdan 3 ta aniq javob va amaliy qadam bering.',
 };
 
 // 1) OCR schedule scanner (browser -> Gemini REST API)
@@ -393,7 +393,21 @@ export async function scanScheduleOcrClient(
   };
 }
 
-// 2) AI Marketolog (100% faithful to admin's exact topic + 2 content modes: 'visual' & 'card')
+// 2) AI Marketolog (100% faithful to admin's exact topic + strict Uzbek spelling + smart numbers + Q&A fix)
+function isLoanMathTopic(text: string): boolean {
+  const lower = text.toLowerCase();
+  const hasFraudOrLegal =
+    /firib|fribgar|aldov|kiber|sms|kod|karta|kartochka|havola|link|phishing|fishing|scam|kollektor|mib|sud|kafil|garov|katm|qora ro|o‘g‘ir|ogir|blok|pasport|jarima|penya|shikoyat|huquq|jinoyat/.test(
+      lower,
+    );
+  const hasExplicitLoanMath =
+    /foiz|stavka|omonat|depozit|oylik to|to‘lov jadval|ipoteka|avtokredit|ta’lim kredit|talim kredit|mikroqarz olish|qaysi bank|solishtir|arzon kredit|hisob-kitob|annuitet|differensial|muddatli to|nasiya|ustama|cashback|keshbek/.test(
+      lower,
+    );
+  if (hasFraudOrLegal && !hasExplicitLoanMath) return false;
+  return hasExplicitLoanMath || /kredit|mikroqarz|qarz/.test(lower);
+}
+
 export async function generateViralPostClient(
   topic: string,
   style: MarketingStyle,
@@ -414,49 +428,72 @@ export async function generateViralPostClient(
   const today = formatTashkentDateTime(new Date()).dateOnly;
   const ind = settings.cbuIndicators;
   const topicHint = topic.trim().slice(0, 300);
+  const isQaStyle = style === 'Savol-Javob (Q&A)';
+  const needsLoanMath = topicHint ? isLoanMathTopic(topicHint) : true;
 
   const exactTopicRule = topicHint
     ? `ENG MUHIM QOIDA (MAVZUGA 100% SODIQLIK):
 Admin aniq quyidagi mavzuni berdi: "${topicHint}".
 FAQAT va FAQAT shu mavzu haqida yozing! O‘zingizdan boshqa shablon mavzularga (masalan: "Kredit ololmayotganlar...", "Nasiya siri", "Kafil bo‘lish" va h.k.) UMUMAN o‘tib ketmang!`
-    : `Admin mavzu kiritmadi, shuning uchun O‘zbekiston aholisi uchun hozirgi dolzarb kredit yoki iste’molchi huquqi mavzusini tanlang.`;
+    : `Admin mavzu kiritmadi, shuning uchun O‘zbekiston aholisi uchun hozirgi dolzarb kredit, moliyaviy xavfsizlik yoki iste’molchi huquqi mavzusini tanlang.`;
+
+  const spellingRule = `O‘ZBEK TILI IMLO VA KOPIRAYTING QOIDASI:
+- 100% grammatik jihatdan to‘g‘ri, tabiiy o‘zbek lotin alifbosida yozing (o‘, g‘, sh, ch, tutuq belgisi ’ to‘g‘ri ishlatilsin).
+- Admin yozgan mavzuda imlo xatolar bo‘lsa (masalan: "Fribgarlar" -> "Firibgarlar", "kredid" -> "kredit", "banq" -> "bank", "talim" -> "ta’lim"), ularni darhol to‘g‘ri shaklga keltiring!
+- Bir xil qolipdagi takrorlanuvchi kirish gaplardan ("Diqqat! Bilasizmi?", "Hamma ham bilmaydigan sir") saqlaning — har safar mavzuga mos jonli va yangi kopirayterlik ilgagi (hook) yozing.`;
+
+  const smartNumbersRule = needsLoanMath
+    ? `AQLLI RAQAMLAR QOIDASI:
+Mavzu kredit, omonat yoki to‘lovlarga oid bo‘lgani uchun Google qidiruvdan O‘zbekiston banklari, cbu.uz yoki bank.uz dagi real foiz stavkalarni tekshiring va oddiy so‘mdagi (UZS) ixcham misol keltiring.`
+    : `AQLLI RAQAMLAR QOIDASI (MUHIM!):
+Ushbu mavzu firibgarlik, kiberxavfsizlik yoki huquqiy himoyaga oid! Sun’iy ravishda kredit foiz stavkasi (24%, 10 mln so‘m va h.k.) yoki oylik to‘lov misolini TIQISHTIRMANG! Faqat mavzuga aloqador real faktlar, muddatlar, rasmiy ishonch raqamlari (masalan: 1102, 71 200-00-44) va amaliy qonuniy qoidalardan foydalaning.`;
+
+  const qaCardRule = isQaStyle
+    ? `SAVOL-JAVOB (Q&A) KARTOCHKA QOIDASI (QAT’IY!):
+- [SARLAVHA] — FAQAT admin bergan savol/mavzuning imlosi tuzatilgan, lo‘nda shakli bo‘lsin (oxirida "?" belgisi bilan, agar savol bo‘lsa).
+- [PUNKT1], [PUNKT2], [PUNKT3] — FAQAT 3 TA ANIQ JAVOB VA AMALIY QADAM bo‘lsin! Savolni [PUNKT1] da aslo takrorlamang!`
+    : '';
 
   if (mode === 'card') {
     const result = await callGeminiWithSearchFallback({
       trySearch: true,
-      systemInstruction: `Siz O‘zbekistondagi ${settings.channelUsername || '@kredit_radar'} moliyaviy himoya Telegram kanali uchun kuchli marketolog va moliyaviy huquqshunossiz.
+      systemInstruction: `Siz O‘zbekistondagi ${settings.channelUsername || '@kredit_radar'} moliyaviy himoya Telegram kanali uchun kuchli katta kopirayter va moliyaviy huquqshunossiz.
 Siz hozir "Tayyor Kartochka (barcha ma’lumot rasm ichida)" formati uchun ma’lumot tayyorlaysiz.
-Matn oddiy xalq tushunadigan sodda, kundalik o‘zbek tilida bo‘lsin.
+Matn oddiy xalq tushunadigan sodda, aniq o‘zbek tilida bo‘lsin.
 
 ${exactTopicRule}
 
-MAJBURIY TALAB (ANIQ RAQAMLAR):
-Google qidiruvdan foydalanib O‘zbekiston banklari, cbu.uz yoki bank.uz dagi real foiz stavkalarni tekshiring. Punktlarda albatta real foiz (%) va oddiy so‘mdagi (UZS) misol hisob-kitob (masalan: "10 mln so‘mga 24% da...") hamda rasmiy manba bo‘lsin!
+${spellingRule}
+
+${smartNumbersRule}
+
+${qaCardRule}
 
 QAT’IY FORMAT (Hech qanday Markdown belgisi — ###, **, *, __, --- ISHLATMANG):
 [SARLAVHA]
-(Intrigali, qisqa va kuchli sarlavha — maksimal 68 belgi, 1 qator)
+(${isQaStyle ? 'Imlosi tuzatilgan savol/mavzu — maksimal 72 belgi' : 'Intrigali, aniq va qisqa sarlavha — maksimal 72 belgi'})
 
 [IZOH]
-(Rasm ostiga hamda sarlavha tagiga tushadigan lo‘nda 1 qatorli izoh — maksimal 105 belgi)
+(Rasm ostiga hamda sarlavha tagiga tushadigan lo‘nda 1 qatorli javob/xulosa — maksimal 100 belgi)
 
 [PUNKT1]
-(1-asosiy fakt yoki savol/muammo real foiz % bilan — maksimal 95 belgi)
+(${isQaStyle ? '1-aniq javob yoki birinchi qadam (savolni takrorlamang!)' : '1-asosiy aniq fakt yoki qoida'} — maksimal 95 belgi)
 
 [PUNKT2]
-(2-aniq hisob-kitob misoli so‘mda / UZS da — maksimal 95 belgi)
+(${isQaStyle ? '2-amaliy qadam yoki muhim ogohlantirish' : needsLoanMath ? '2-aniq hisob-kitob misoli so‘mda (UZS) yoki real fakt' : '2-aniq himoya chorasi yoki rasmiy qoida'} — maksimal 95 belgi)
 
 [PUNKT3]
-(3-sodda huquqiy xulosa yoki foydali maslahat — maksimal 95 belgi, soxta modda raqami to‘qimang)
+(3-sodda huquqiy xulosa yoki keyingi to‘g‘ri qadam — maksimal 95 belgi, soxta modda raqami to‘qimang)
 
 [MANBA]
-(Manba: Lex.uz — O‘zR Fuqarolik kodeksi / CBU.uz / bank.uz yoki mavzuga mos real rasmiy hujjat)
+(Manba: Lex.uz / CBU.uz / Sud.uz / Cert.uz yoki mavzuga eng mos real rasmiy hujjat)
 
-Qo‘shimcha eslatma: Uslub — ${style}. ${MARKETING_INSTRUCTIONS[style]}. Joriy MB ma’lumoti: Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%.`,
+Uslub: ${style}. ${MARKETING_INSTRUCTIONS[style]}
+Joriy MB ma’lumoti (faqat kerak bo‘lsa ishlating): Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%.`,
       parts: [
         {
           text: topicHint
-            ? `Aynan ushbu mavzu bo‘yicha 1 ta tayyor jurnal kartochka (sarlavha, 1 qator izoh, 3 ta punkt, manba) yozing: "${topicHint}"`
+            ? `Aynan ushbu mavzu bo‘yicha (imlo xatolarini tuzatib) 1 ta tayyor jurnal kartochka (sarlavha, 1 qator izoh, 3 ta punkt, manba) yozing: "${topicHint}"`
             : `O‘zbekiston aholisi uchun dolzarb moliyaviy mavzu bo‘yicha ${style} uslubida 1 ta tayyor jurnal kartochka (sarlavha, 1 qator izoh, 3 ta punkt, manba) yozing.`,
         },
       ],
@@ -476,16 +513,25 @@ Qo‘shimcha eslatma: Uslub — ${style}. ${MARKETING_INSTRUCTIONS[style]}. Jori
     };
 
     const headline =
-      grab('SARLAVHA', ['IZOH', 'PUNKT1', 'PUNKT2', 'PUNKT3', 'MANBA']).slice(0, 82) ||
+      grab('SARLAVHA', ['IZOH', 'PUNKT1', 'PUNKT2', 'PUNKT3', 'MANBA']).slice(0, 88) ||
       topicHint ||
       'KreditRadar: Muhim tahlil';
     const summaryText =
-      grab('IZOH', ['PUNKT1', 'PUNKT2', 'PUNKT3', 'MANBA']).slice(0, 125) ||
-      'Asosiy xulosa va 3 ta muhim jihat yuqoridagi kartochkada.';
-    const p1 = grab('PUNKT1', ['PUNKT2', 'PUNKT3', 'MANBA']);
-    const p2 = grab('PUNKT2', ['PUNKT3', 'MANBA']);
-    const p3 = grab('PUNKT3', ['MANBA']);
-    const points = [p1, p2, p3].filter(Boolean);
+      grab('IZOH', ['PUNKT1', 'PUNKT2', 'PUNKT3', 'MANBA']).slice(0, 120) ||
+      'Asosiy xulosa va 3 ta muhim javob yuqoridagi kartochkada.';
+    const normHead = headline.toLowerCase().replace(/[^a-z0-9o‘g‘]/gi, '');
+    const rawPoints = [
+      grab('PUNKT1', ['PUNKT2', 'PUNKT3', 'MANBA']),
+      grab('PUNKT2', ['PUNKT3', 'MANBA']),
+      grab('PUNKT3', ['MANBA']),
+    ]
+      .map((p) => p.replace(/^(savol|❓\s*savol)\s*:\s*/i, '').trim())
+      .filter((p) => {
+        if (p.length < 8) return false;
+        const normP = p.toLowerCase().replace(/[^a-z0-9o‘g‘]/gi, '');
+        if (!normHead) return true;
+        return normP !== normHead && !normHead.startsWith(normP) && !normP.startsWith(normHead);
+      });
     const rawSourceLine = grab('MANBA', []);
     const fallbackSource = result.sources[0]?.title
       ? `Manba: ${result.sources[0].title}`
@@ -501,7 +547,7 @@ Qo‘shimcha eslatma: Uslub — ${style}. ${MARKETING_INSTRUCTIONS[style]}. Jori
       headline,
       content: caption,
       summaryText,
-      points,
+      points: rawPoints,
       mode: 'card',
       style,
       sources: result.sources,
@@ -514,29 +560,32 @@ Qo‘shimcha eslatma: Uslub — ${style}. ${MARKETING_INSTRUCTIONS[style]}. Jori
   // mode === 'visual': Intriguing headline + vector icon on image, concise analysis below image
   const result = await callGeminiWithSearchFallback({
     trySearch: true,
-    systemInstruction: `Siz O‘zbekistondagi ${settings.channelUsername || '@kredit_radar'} moliyaviy himoya Telegram kanali uchun kuchli professional marketolog va moliyaviy huquqshunossiz.
-Yozish uslubi: oddiy xalq bir o‘qishda tushunadigan sodda, samimiy va kundalik o‘zbek tilida yozing (murakkab bank terminlarisiz).
+    systemInstruction: `Siz O‘zbekistondagi ${settings.channelUsername || '@kredit_radar'} moliyaviy himoya Telegram kanali uchun kuchli katta kopirayter va moliyaviy huquqshunossiz.
+Yozish uslubi: oddiy xalq bir o‘qishda tushunadigan sodda, samimiy va 100% imlosi to‘g‘ri o‘zbek tilida yozing.
 
 ${exactTopicRule}
 
+${spellingRule}
+
+${smartNumbersRule}
+
 TUZILISH VA QAT’IY QOIDALAR:
-1) Google qidiruvdan foydalanib O‘zbekiston banklari, cbu.uz va bank.uz dagi eng so‘nggi real foiz stavkalarini tekshiring.
-2) Postda ALBATTA quyidagilar bo‘lsin:
-   - E’tiborni tortuvchi kuchli savol yoki sarlavha (1-qator, maksimal 72 belgi — u rasm ustiga yirik sarlavha bo‘lib tushadi!)
-   - Aniq raqamlar: real foiz stavkasi (%) va oddiy odam tushunadigan so‘mdagi (UZS) misol hisob-kitob (masalan: "10 mln so‘m kredit 24% da 12 oyga olinsa, oyiga taxminan 945 000 so‘m to‘lanadi — jami 1 347 000 so‘m ortiqcha")
-   - O‘zbekiston qonunchiligiga tayangan xolis va oddiy xulosa (soxta modda raqami to‘qimang — faqat aniq hujjat nomi: O‘zR Fuqarolik kodeksi, "Banklar va bank faoliyati to‘g‘risida"gi Qonun, Markaziy bank talablari).
-3) Uslub: ${style}. ${MARKETING_INSTRUCTIONS[style]}
-4) Faqat 1 TA lo‘nda tayyor post yozing (variantlar bermang). Jami uzunlik 850 belgidan OSHMASIN.
-5) Hech qanday Markdown belgisini (###, **, *, __, ---, #) ISHLATMANG. Faqat toza oddiy matn yozing.
-6) Joriy MB ko‘rsatkichlari: Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%, Jami kreditlar ${ind.totalLoansTrln} trln so‘m.
-7) Post oxiridan oldingi qatorda aynan shu mavzuga mos rasmiy manbani quyidagi ko‘rinishda yozing:
-   Manba: CBU.uz / Bank.uz / Lex.uz (yoki mavzuga eng mos real rasmiy hujjat)
-8) Postning ENG OXIRGI qatorida AYNAN shu jumla tursin:
+1) Postda ALBATTA quyidagilar bo‘lsin:
+   - E’tiborni tortuvchi savol yoki sarlavha (1-qator, maksimal 74 belgi — u rasm ustiga yirik sarlavha bo‘lib tushadi!)
+   - ${isQaStyle ? 'Sarlavhadan keyin savolni takrorlamasdan to‘g‘ridan-to‘g‘ri 3 ta aniq javob/qadam bering.' : needsLoanMath ? 'Real foiz stavkasi (%) va oddiy odam tushunadigan so‘mdagi (UZS) ixcham misol hisob-kitob.' : 'Aniq amaliy faktlar, kimga murojaat qilish va darhol qilinadigan qadamlar (keraksiz kredit foiz misolini qo‘shmang!).'}
+   - O‘zbekiston qonunchiligiga tayangan xolis va oddiy xulosa (soxta modda raqami to‘qimang — faqat rasmiy manbadan tasdiqlangan hujjat nomini yozing).
+2) Uslub: ${style}. ${MARKETING_INSTRUCTIONS[style]}
+3) Faqat 1 TA lo‘nda tayyor post yozing (variantlar bermang). Jami uzunlik 850 belgidan OSHMASIN.
+4) Hech qanday Markdown belgisini (###, **, *, __, ---, #) ISHLATMANG. Faqat toza oddiy matn yozing.
+5) Joriy MB ko‘rsatkichlari (faqat mavzuga mos bo‘lsa ishlating): Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%.
+6) Post oxiridan oldingi qatorda aynan shu mavzuga mos rasmiy manbani quyidagi ko‘rinishda yozing:
+   Manba: Lex.uz / CBU.uz / Sud.uz / Cert.uz (yoki mavzuga eng mos real rasmiy hujjat)
+7) Postning ENG OXIRGI qatorida AYNAN shu jumla tursin:
    Shaxsiy hisob-kitob uchun pastdagi tugma orqali KreditRadar ilovasiga kiring 👇`,
     parts: [
       {
         text: topicHint
-          ? `Aynan ushbu mavzu bo‘yicha 1 ta qisqa Telegram tahlil post (maksimal 750 belgi) yozing: "${topicHint}"`
+          ? `Aynan ushbu mavzu bo‘yicha (imlo xatolarini tuzatib) 1 ta qisqa Telegram tahlil post (maksimal 750 belgi) yozing: "${topicHint}"`
           : `O‘zbekiston aholisi uchun dolzarb moliyaviy mavzu bo‘yicha ${style} uslubida 1 ta qisqa Telegram tahlil post (maksimal 750 belgi) yozing.`,
       },
     ],
@@ -570,7 +619,7 @@ TUZILISH VA QAT’IY QOIDALAR:
   };
 }
 
-// 3) AI Yurist — Xalq Posboni (browser -> Gemini REST API with google_search -> automatic fallback)
+// 3) AI Yurist — Xalq Posboni (broad official UZ legal sources + strict 4-section format)
 export async function askLawyerClient(payload: {
   question?: string;
   mode?: 'suggest';
@@ -581,6 +630,7 @@ export async function askLawyerClient(payload: {
   scriptLegalNote: string;
   sources: GroundedSource[];
   date: string;
+  verifiedAt: string;
   usedFallback: boolean;
 }> {
   const isSuggest = payload.mode === 'suggest';
@@ -588,33 +638,58 @@ export async function askLawyerClient(payload: {
   if (!isSuggest && question.length < 5) {
     throw new Error('Yuridik savolni batafsilroq kiriting.');
   }
-  const today = formatTashkentDateTime(new Date()).dateOnly;
+  const { dateTime } = formatTashkentDateTime(new Date());
 
   const result = await callGeminiWithSearchFallback({
     trySearch: true,
-    systemInstruction: `Siz "AI Yurist — Xalq Posboni" — O‘zbekiston bank va iste’molchi huquqlari bo‘yicha xolis huquqshunossiz.
+    systemInstruction: `Siz "AI Yurist — Xalq Posboni" — FAQAT O‘zbekiston bank ishi, kredit, mikroqarz, kafillik, garov, KATM kredit tarixi, majburiy ijro (MIB) va moliyaviy firibgarlikka oid qonunlar bo‘yicha ixtisoslashgan tajribali yurist-ekspertsiz.
+
+QIDIRUV VA MANBALAR (FAQAT 2 TA SAYT BILAN CHEKLANMANG!):
+Google Search Grounding orqali barcha rasmiy O‘zbekiston huquqiy va moliyaviy manbalaridan foydalaning:
+- lex.uz (Kodekslar, Qonunlar, Prezident va Vazirlar Mahkamasi qarorlari)
+- cbu.uz (Markaziy bank nizomlari va iste’molchilar huquqlarini himoya qilish qoidalari)
+- sud.uz (Oliy sud Plenum qarorlari — kredit, garov va kafillik nizolari bo‘yicha)
+- raqobat.gov.uz (Raqobatni rivojlantirish va iste’molchilar huquqlarini himoya qilish qo‘mitasi)
+- adliya.uz / huquqiyportal.uz (Adliya vazirligi rasmiy huquqiy tushuntirishlari)
+- infokredit.uz (KATM kredit tarixi va o‘z-o‘ziga taqiq qoidalari)
+- mib.uz (Majburiy ijro byurosi tartiblari)
+- cert.uz / iiv.uz (Kiberxavfsizlik va moliyaviy firibgarlikka oid qoidalar)
 
 QAT’IY FAKT-CHEKING QOIDASI:
-HECH QACHON o‘zingdan qonun moddasi, raqam yoki soxta havola to‘qib chiqarma! Faqat O‘zbekistonning rasmiy saytlaridan (Lex.uz, Cbu.uz, Bankxizmatlari.uz, Sud.uz, Mib.uz, Raqobat.gov.uz, My.gov.uz, Infokredit.uz va tijorat banklari rasmiy saytlari) topilgan REAL hujjat nomi, moddasi, sanasi va haqiqiy ishlaydigan havolasini (URL) keltir. Agar rasmiy manbadan aniq tasdiq topilmasa, o‘zingdan to‘qimasdan ochiqchasiga: "Bu masala bo‘yicha rasmiy bazadan aniq hujjat topilmadi, qo‘shimcha tekshirish talab etiladi." deb yoz.
+- HECH QACHON o‘zingdan qonun moddasi raqami, hujjat sanasi yoki soxta havola to‘qib chiqarma!
+- Faqat jonli qidiruv orqali rasmiy manbadan aniq tasdiqlangan hujjat nomi, moddasi/bandi va havolasini keltir.
+- Agar biror modda raqami aniq tasdiqlanmasa, taxmin qilmasdan ochiq yozing: "Aniq modda raqami qo‘shimcha rasmiy tekshirish talab etadi."
+- Savol bank/kredit/kafillik/garov/KATM/MIB/moliyaviy firibgarlikdan tashqarida bo‘lsa ham, buni xushmuomala eslatib, moliyaviy-huquqiy nuqtai nazardan qisqa javob bering.
+- 100% grammatik jihatdan to‘g‘ri o‘zbek lotin alifbosida yozing (savoldagi imlo xatolarini sarlavhada tuzating).
 
-FORMAT QOIDASI:
-Hech qanday Markdown belgisini (###, **, *, __, ---, #) ISHLATMANG. Faqat toza oddiy matn yozing va javobni aniq quyidagi 4 ta belgi bilan ajrating:
+FORMAT QOIDASI (Hech qanday Markdown belgisi — ###, **, *, __, ---, # ISHLATMANG):
+Javobni aniq quyidagi 4 ta belgi bilan ajrating. [MAQOLA] ichida esa AYNAN 4 ta raqamlangan bo‘lim bo‘lishi SHART:
 
 [SARLAVHA]
-(Qisqa tushunarli savol yoki mavzu nomi, 1 qator)
+(Imlosi to‘g‘rilangan, qisqa va aniq savol yoki mavzu nomi — 1 qator)
 
 [MAQOLA]
-(Oddiy xalq tushunadigan sodda va qisqa tilda 3-4 abzats tushuntirish. Oxirida real rasmiy hujjat nomi, ishlaydigan URL va sana ${today} ni yozing.)
+1. Qonuniy xulosa
+(Oddiy fuqaro darhol tushunadigan aniq va to‘g‘ridan-to‘g‘ri huquqiy xulosa.)
+
+2. Rasmiy manbalar
+(Haqiqiy qonunlar, Markaziy bank nizomlari, Oliy sud Plenum qarorlari, modda/bandlar va ishlaydigan rasmiy URL havolalar.)
+
+3. To‘g‘ri yo‘l
+(Bosqichma-bosqich aniq harakatlar rejasi: 1-qadam, 2-qadam, 3-qadam — kimga va qaysi rasmiy kanal orqali murojaat qilish.)
+
+4. Tekshirilgan vaqt
+${dateTime}
 
 [SKRIPT]
 (Fuqaro bank xodimi yoki kollektorga telefonda to‘g‘ridan-to‘g‘ri o‘qib berishi uchun birinchi shaxsdan yozilgan 3-4 jumlali xotirjam va qat’iy javob skripti.)
 
 [ASOS]
-(1 qatorli qisqa qonuniy asos yoki rasmiy hujjat nomi; tasdiq topilmagan bo‘lsa, qo‘shimcha tekshirish talab etilishini yozing.)`,
+(1 qatorli qisqa rasmiy asos — hujjat nomi va manba domeni.)`,
     parts: [
       {
         text: isSuggest
-          ? 'O‘zbekistonda hozir aholi eng ko‘p duch kelayotgan dolzarb kredit/bank/kollektor muammolaridan 1 tasini tanlang va belgilangan formatda javob bering.'
+          ? 'O‘zbekistonda hozir aholi eng ko‘p duch kelayotgan dolzarb kredit, kafillik, garov, KATM, MIB yoki moliyaviy firibgarlik muammolaridan 1 tasini tanlang va belgilangan 4 bo‘limli formatda javob bering.'
           : question,
       },
     ],
@@ -636,7 +711,10 @@ Hech qanday Markdown belgisini (###, **, *, __, ---, #) ISHLATMANG. Faqat toza o
   const headline =
     grab('SARLAVHA', ['MAQOLA', 'SKRIPT', 'ASOS']) ||
     (isSuggest ? 'Huquqiy himoya bo‘yicha dolzarb javob' : question.slice(0, 95));
-  const article = grab('MAQOLA', ['SKRIPT', 'ASOS']) || stripMarkdown(rawOutput);
+  let article = grab('MAQOLA', ['SKRIPT', 'ASOS']) || stripMarkdown(rawOutput);
+  if (!/4\.\s*Tekshirilgan vaqt/i.test(article)) {
+    article = `${article.trim()}\n\n4. Tekshirilgan vaqt\n${dateTime}`;
+  }
   const script =
     grab('SKRIPT', ['ASOS']) ||
     'Iltimos, to‘liq F.I.Sh.ingiz va lavozimingizni ayting. Ushbu talabingizni menga rasmiy yozma shaklda yuborishingizni so‘rayman. Og‘zaki bosim asosida qaror qabul qilmayman va kerak bo‘lsa Markaziy bankka (71 200-00-44) murojaat qilaman.';
@@ -649,7 +727,8 @@ Hech qanday Markdown belgisini (###, **, *, __, ---, #) ISHLATMANG. Faqat toza o
     script,
     scriptLegalNote,
     sources: result.sources,
-    date: today,
+    date: dateTime,
+    verifiedAt: dateTime,
     usedFallback: result.usedFallback,
   };
 }
@@ -1235,11 +1314,14 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mimeType });
 }
 
+const DEFAULT_TELEGRAM_APP_URL = 'https://t.me/kredit_radar_bot?startapp=home';
+
 export async function publishToTelegramClient(params: {
   channelUsername: string;
   text: string;
   imageDataUrl?: string;
   buttonLabel?: string;
+  buttonUrl?: string;
 }): Promise<{ channel: string; messageId: number | null }> {
   const token = getTelegramBotToken();
   if (!token) {
@@ -1253,14 +1335,19 @@ export async function publishToTelegramClient(params: {
     throw new Error('Yuboriladigan matn bo‘sh.');
   }
 
-  const rawCh = (params.channelUsername || '@kreditradar').trim();
+  const rawCh = (params.channelUsername || '@kredit_radar').trim();
   const chatId = rawCh.startsWith('@') || /^-?\d+$/.test(rawCh) ? rawCh : `@${rawCh}`;
+  const candidateUrl = (params.buttonUrl ?? '').trim();
+  const buttonUrl =
+    /^https:\/\/t\.me\/[A-Za-z0-9_]+(\?.*)?$/i.test(candidateUrl)
+      ? candidateUrl
+      : DEFAULT_TELEGRAM_APP_URL;
   const replyMarkup = {
     inline_keyboard: [
       [
         {
           text: (params.buttonLabel || '🧭 KreditRadar ilovasini ochish').trim().slice(0, 48),
-          url: 'https://t.me',
+          url: buttonUrl,
         },
       ],
     ],
@@ -1334,8 +1421,14 @@ export async function sendTelegramReminderClient(params: {
   });
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string };
   if (!res.ok || !data.ok) {
+    const desc = data.description || '';
+    if (/chat not found/i.test(desc)) {
+      throw new Error(
+        'Xabar yuborilmadi: Foydalanuvchi botga /start bosmagan yoki bu test murojaati.',
+      );
+    }
     throw new Error(
-      `Telegram xabar yuborib bo‘lmadi: ${data.description || 'Avval botga /start bosilganini tekshiring.'}`,
+      `Telegram xabar yuborib bo‘lmadi: ${desc || 'Avval botga /start bosilganini tekshiring.'}`,
     );
   }
 }

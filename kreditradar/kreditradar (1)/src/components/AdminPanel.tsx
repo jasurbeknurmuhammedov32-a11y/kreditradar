@@ -167,6 +167,10 @@ export function AdminPanel({
   const [replyingAppealId, setReplyingAppealId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [replyTgId, setReplyTgId] = useState('');
+  const [replyHeadline, setReplyHeadline] = useState('');
+  const [replySources, setReplySources] = useState<GroundedSource[]>([]);
+  const [replyDate, setReplyDate] = useState('');
+  const [preparingAppealReplyId, setPreparingAppealReplyId] = useState<string | null>(null);
   const [sendingReply, setSendingReply] = useState(false);
 
   // Full CBU indicator form (9 indicators)
@@ -347,11 +351,42 @@ export function AdminPanel({
       setReplyingAppealId(null);
       setReplyText('');
       setReplyTgId('');
+      setReplyHeadline('');
+      setReplySources([]);
+      setReplyDate('');
       return;
     }
     setReplyingAppealId(appeal.id);
     setReplyText(appeal.adminReply || '');
     setReplyTgId(appeal.telegramId || (/^\d{4,20}$/.test(appeal.contact.trim()) ? appeal.contact.trim() : ''));
+    setReplyHeadline(appeal.message.slice(0, 120));
+    setReplySources([]);
+    setReplyDate('');
+  };
+
+  const handlePrepareAppealLawyerReply = async (appeal: AppealItem) => {
+    setPreparingAppealReplyId(appeal.id);
+    try {
+      const data = await askLawyerClient({ question: appeal.message });
+      const cleanHead = stripMarkdown(data.headline || appeal.message.slice(0, 110));
+      const cleanArticle = stripMarkdown(data.article || '');
+      const validSources: GroundedSource[] = data.sources.filter(
+        (s) => s?.url && isSafeHttpUrl(s.url),
+      );
+      setReplyHeadline(cleanHead);
+      setReplyText(cleanArticle);
+      setReplySources(validSources);
+      setReplyDate(data.verifiedAt || data.date);
+      onToast(
+        data.usedFallback
+          ? 'AI Yurist javob tayyorladi (standart rejim — tekshirib yuboring).'
+          : 'AI Yurist rasmiy manbalarga tayangan javob tayyorladi!',
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'AI Yurist javob tayyorlashda xatolik.');
+    } finally {
+      setPreparingAppealReplyId(null);
+    }
   };
 
   const handleSendAppealReply = async (appeal: AppealItem) => {
@@ -627,7 +662,7 @@ export function AdminPanel({
       const cleanArticle = stripMarkdown(data.article || '');
       const cleanScript = stripMarkdown(data.script || '');
       const cleanNote = stripMarkdown(data.scriptLegalNote || '');
-      const dateStr = data.date || new Date().toISOString().slice(0, 10);
+      const dateStr = data.verifiedAt || data.date || new Date().toISOString().slice(0, 10);
       const validSources: GroundedSource[] = data.sources.filter(
         (s) => s?.url && isSafeHttpUrl(s.url),
       );
@@ -664,13 +699,13 @@ export function AdminPanel({
     await requestLawyerAnalysis({ mode: 'suggest' });
   };
 
-  // Direct browser -> Telegram Bot API (https://api.telegram.org/bot<TOKEN>/sendPhoto)
-  const handlePublishTelegram = async (text: string, imageDataUrl: string) => {
+  // Direct browser -> Telegram Bot API (sendPhoto when imageDataUrl provided, else sendMessage)
+  const handlePublishTelegram = async (text: string, imageDataUrl?: string) => {
     if (!text) return;
     setPublishingTg(true);
     try {
       const data = await publishToTelegramClient({
-        channelUsername: state.settings.channelUsername || '@kreditradar',
+        channelUsername: state.settings.channelUsername || '@kredit_radar',
         text: stripMarkdown(text),
         imageDataUrl,
         buttonLabel: '🧭 KreditRadar ilovasini ochish',
@@ -697,12 +732,12 @@ export function AdminPanel({
         category,
         question,
         content: stripMarkdown(content),
-        sourceTitle: primarySource ? formatSourceLabel(primarySource) : 'Rasmiy manba (cbu.uz / Lex.uz)',
+        sourceTitle: primarySource ? formatSourceLabel(primarySource) : 'Rasmiy manba (lex.uz / cbu.uz)',
         sourceUrl: primarySource ? primarySource.url : 'https://cbu.uz/oz/consumer-protection/',
         date,
       });
       onStateUpdate(next);
-      onToast('Post ilovaning Himoya bo‘limiga (Maqola sifatida) qo‘shildi!');
+      onToast('Javob "Hayotiy huquqiy savol-javoblar" bo‘limining tepasiga joylandi!');
     } finally {
       setSavingHimoya(false);
     }
@@ -1166,47 +1201,116 @@ export function AdminPanel({
 
                           {isReplying && (
                             <div className="space-y-2.5 rounded-xl bg-[#EEF2F6] p-3.5">
-                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={replyTgId}
-                                  onChange={(e) => setReplyTgId(e.target.value)}
-                                  placeholder="Foydalanuvchi Telegram ID"
-                                  className="h-10 rounded-xl bg-white px-3 font-mono text-xs text-[#0F172A] outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                                />
-                                <p className="flex items-center text-[11px] text-slate-500 sm:col-span-2">
-                                  Telegram Bot Token orqali to‘g‘ridan-to‘g‘ri foydalanuvchi chatiga yuboriladi.
-                                </p>
-                              </div>
-                              <textarea
-                                rows={3}
-                                value={replyText}
-                                onChange={(e) => setReplyText(e.target.value)}
-                                placeholder="Foydalanuvchiga javob matnini yozing..."
-                                className="w-full rounded-xl bg-white p-3 text-xs text-[#0F172A] outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                              />
-                              <div className="flex justify-end gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={replyTgId}
+                                    onChange={(e) => setReplyTgId(e.target.value)}
+                                    placeholder="Foydalanuvchi Telegram ID"
+                                    className="h-10 w-52 rounded-xl bg-white px-3 font-mono text-xs text-[#0F172A] outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                                  />
+                                  <p className="text-[11px] text-slate-500">
+                                    Bot orqali foydalanuvchi chatiga yuboriladi.
+                                  </p>
+                                </div>
                                 <button
                                   type="button"
-                                  onClick={() => setReplyingAppealId(null)}
-                                  className="h-9 rounded-xl px-3 text-xs font-semibold text-slate-600 hover:bg-slate-200"
+                                  disabled={preparingAppealReplyId === a.id}
+                                  onClick={() => handlePrepareAppealLawyerReply(a)}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-semibold text-[#1E3A8A] shadow-sm ring-1 ring-blue-200 transition-colors hover:bg-blue-50 disabled:opacity-60"
                                 >
-                                  Bekor qilish
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={sendingReply}
-                                  onClick={() => handleSendAppealReply(a)}
-                                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-xs font-semibold text-white hover:bg-[#0F172A] disabled:opacity-60"
-                                >
-                                  {sendingReply ? (
+                                  {preparingAppealReplyId === a.id ? (
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                   ) : (
-                                    <Send className="h-3.5 w-3.5" />
+                                    <Scale className="h-3.5 w-3.5" />
                                   )}
-                                  <span>{sendingReply ? 'Yuborilmoqda...' : 'Telegram orqali yuborish'}</span>
+                                  <span>
+                                    {preparingAppealReplyId === a.id
+                                      ? 'AI Yurist tayyorlamoqda...'
+                                      : '⚖️ AI Yurist javob tayyorlasin'}
+                                  </span>
                                 </button>
+                              </div>
+                              <textarea
+                                rows={6}
+                                value={replyText}
+                                onChange={(e) => setReplyText(e.target.value)}
+                                placeholder="Foydalanuvchiga javob matnini yozing yoki 'AI Yurist javob tayyorlasin' tugmasini bosing..."
+                                className="w-full rounded-xl bg-white p-3 text-xs leading-relaxed text-[#0F172A] outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                              />
+                              {replySources.length > 0 && (
+                                <div className="flex flex-wrap gap-2">
+                                  {replySources.slice(0, 4).map((src) => (
+                                    <a
+                                      key={src.url}
+                                      href={src.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-[#1E3A8A] hover:underline"
+                                    >
+                                      <ExternalLink className="h-3 w-3 shrink-0" />
+                                      <span className="max-w-[180px] truncate">{formatSourceLabel(src)}</span>
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={publishingTg || replyText.trim().length < 5}
+                                    onClick={() =>
+                                      handlePublishTelegram(
+                                        `⚖️ Savol: ${replyHeadline || a.message.slice(0, 160)}\n\n${replyText.trim()}\n\nSavolingiz bo‘lsa pastdagi tugma orqali KreditRadar ilovasiga kiring 👇`,
+                                      )
+                                    }
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-semibold text-[#1E3A8A] ring-1 ring-slate-200 hover:bg-blue-50 disabled:opacity-50"
+                                  >
+                                    <Send className="h-3.5 w-3.5" />
+                                    <span>📢 Kanalga post qilish</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={savingHimoya || replyText.trim().length < 5}
+                                    onClick={() =>
+                                      handleAddToHimoya(
+                                        'Huquqiy himoya',
+                                        replyHeadline || a.message.slice(0, 160),
+                                        replyText.trim(),
+                                        replyDate || new Date().toISOString().slice(0, 16).replace('T', ' '),
+                                        replySources,
+                                      )
+                                    }
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#047857] px-3 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50"
+                                  >
+                                    <ShieldPlus className="h-3.5 w-3.5" />
+                                    <span>📱 Himoyaga joylash</span>
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setReplyingAppealId(null)}
+                                    className="h-9 rounded-xl px-3 text-xs font-semibold text-slate-600 hover:bg-slate-200"
+                                  >
+                                    Bekor qilish
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={sendingReply}
+                                    onClick={() => handleSendAppealReply(a)}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-xs font-semibold text-white hover:bg-[#0F172A] disabled:opacity-60"
+                                  >
+                                    {sendingReply ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Send className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>{sendingReply ? 'Yuborilmoqda...' : 'Telegram orqali yuborish'}</span>
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           )}
@@ -1917,13 +2021,30 @@ export function AdminPanel({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-1 gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          disabled={publishingTg}
+                          onClick={() =>
+                            handlePublishTelegram(
+                              `⚖️ ${lawyerHeadline}\n\n${lawyerArticle}\n\nHuquqiy himoya va tayyor arizalar uchun pastdagi tugma orqali KreditRadar ilovasiga kiring 👇`,
+                            )
+                          }
+                          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-3 text-xs font-semibold text-white hover:bg-[#0F172A] disabled:opacity-60"
+                        >
+                          {publishingTg ? (
+                            <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                          ) : (
+                            <Send className="h-4 w-4 shrink-0" />
+                          )}
+                          <span>📢 Telegram kanalga post qilish</span>
+                        </button>
                         <button
                           type="button"
                           disabled={savingHimoya}
                           onClick={() =>
                             handleAddToHimoya(
-                              'AI Yurist tahlili',
+                              'Huquqiy himoya',
                               lawyerHeadline,
                               lawyerArticle,
                               lawyerDate,
@@ -1933,13 +2054,13 @@ export function AdminPanel({
                           className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#047857] px-3 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
                         >
                           <ShieldPlus className="h-4 w-4 shrink-0" />
-                          <span>📱 Himoya bo‘limiga (Maqola sifatida) qo‘shish</span>
+                          <span>📱 Ilovaning 'Himoya' bo‘limiga joylash</span>
                         </button>
                         <button
                           type="button"
                           disabled={savingScript || !lawyerScript}
                           onClick={handleAddToSosScript}
-                          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3 text-xs font-semibold text-white hover:bg-[#1E3A8A] disabled:opacity-60"
+                          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3 text-xs font-semibold text-white hover:bg-[#1E3A8A] disabled:opacity-60 sm:col-span-2"
                         >
                           <Shield className="h-4 w-4 shrink-0" />
                           <span>🛡️ Yordam (SOS) bo‘limiga (Jonli javob skripti sifatida) qo‘shish</span>

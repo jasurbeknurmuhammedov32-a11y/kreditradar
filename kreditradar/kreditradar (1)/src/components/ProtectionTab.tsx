@@ -11,7 +11,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { GLOSSARY_ITEMS, LETTER_TEMPLATES, QA_CARDS } from '../data/protection.ts';
 import type { QaCard, VideoLesson } from '../types.ts';
 import { openExternalLink, VideoCover } from './VideoCover.tsx';
@@ -27,7 +27,12 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
   const allVideos = useMemo(() => customVideos, [customVideos]);
 
   const [search, setSearch] = useState('');
-  const [openQaId, setOpenQaId] = useState<string | null>(QA_CARDS[0].id);
+  const [openQaId, setOpenQaId] = useState<string | null>((customQaCards[0] ?? QA_CARDS[0])?.id ?? null);
+  const topCustomId = customQaCards[0]?.id ?? null;
+
+  useEffect(() => {
+    if (topCustomId) setOpenQaId(topCustomId);
+  }, [topCustomId]);
   const [showAllQa, setShowAllQa] = useState(false);
   const [openTemplateId, setOpenTemplateId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -116,7 +121,7 @@ export function ProtectionTab({ customQaCards, customVideos, onCopy }: Protectio
           <div>
             <h2 className="text-base font-bold text-[#0F172A]">Hayotiy huquqiy savol-javoblar</h2>
             <p className="text-xs text-slate-500">
-              Rasmiy manbalar (Lex.uz, cbu.uz) asosida · Jami {filteredQa.length} ta
+              Rasmiy manbalar (Lex.uz, cbu.uz, sud.uz, raqobat.gov.uz) · Jami {filteredQa.length} ta
             </p>
           </div>
         </div>

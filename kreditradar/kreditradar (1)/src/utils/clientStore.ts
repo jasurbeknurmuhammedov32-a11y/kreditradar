@@ -438,7 +438,7 @@ function defaultClientState(): ClientStoredState {
     stats: {
       totalUsers: 14820,
       activeToday: 1264,
-      calculationsCount: 49312,
+      calculationsCount: 0,
     },
   };
 }
@@ -543,8 +543,10 @@ export function loadClientState(): ClientStoredState {
       stats: {
         totalUsers: Number((raw.stats as Record<string, unknown> | undefined)?.totalUsers) || 14820,
         activeToday: Number((raw.stats as Record<string, unknown> | undefined)?.activeToday) || 1264,
-        calculationsCount:
-          Number((raw.stats as Record<string, unknown> | undefined)?.calculationsCount) || 49312,
+        calculationsCount: (() => {
+          const v = Number((raw.stats as Record<string, unknown> | undefined)?.calculationsCount);
+          return Number.isFinite(v) && v > 0 && v !== 49312 ? v : 0;
+        })(),
       },
     };
   } catch {
@@ -881,13 +883,13 @@ export function addProtectionPostLocally(input: {
 
   store.customQaCards.unshift({
     id: makeId('qa-custom'),
-    category: input.category.trim().slice(0, 40) || 'Huquqiy tahlil',
-    question: cleanTitle.slice(0, 160),
-    shortAnswer: (paragraphs[0] ?? cleanText).slice(0, 260),
-    details: paragraphs.slice(1).length > 0 ? paragraphs.slice(1, 10) : [cleanText],
-    sourceTitle: input.sourceTitle.trim().slice(0, 90) || 'Rasmiy manba (cbu.uz / Lex.uz)',
+    category: input.category.trim().slice(0, 40) || 'Huquqiy himoya',
+    question: cleanTitle.slice(0, 180),
+    shortAnswer: (paragraphs[0] ?? cleanText).slice(0, 280),
+    details: paragraphs.slice(1).length > 0 ? paragraphs.slice(1, 24) : [cleanText],
+    sourceTitle: input.sourceTitle.trim().slice(0, 110) || 'Rasmiy manba (lex.uz / cbu.uz)',
     sourceUrl: safeHttpUrl(input.sourceUrl, 'https://cbu.uz/oz/consumer-protection/'),
-    date: input.date.slice(0, 10) || new Date().toISOString().slice(0, 10),
+    date: input.date.trim().slice(0, 25) || new Date().toISOString().slice(0, 10),
   });
   if (store.customQaCards.length > 50) store.customQaCards.length = 50;
   saveClientState(store);
