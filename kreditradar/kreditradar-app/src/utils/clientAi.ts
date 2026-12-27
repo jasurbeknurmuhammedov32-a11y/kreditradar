@@ -1400,7 +1400,7 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mimeType });
 }
 
-const DEFAULT_TELEGRAM_APP_URL = 'https://t.me/kredit_radar_bot/app';
+const DEFAULT_TELEGRAM_APP_URL = 'https://t.me/kredit_radar_bot?startapp=home';
 
 export async function publishToTelegramClient(params: {
   channelUsername: string;
