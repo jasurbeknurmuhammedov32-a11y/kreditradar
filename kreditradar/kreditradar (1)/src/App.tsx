@@ -31,8 +31,57 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; Icon: typeof Building2 }> = 
   { id: 'qarzlarim', label: 'Qarzlarim', Icon: Wallet },
 ];
 
+export interface TelegramWebAppUser {
+  id: string;
+  firstName?: string;
+}
+
+interface TelegramWebAppInstance {
+  ready?: () => void;
+  expand?: () => void;
+  initData?: string;
+  initDataUnsafe?: {
+    user?: { id?: number | string; first_name?: string };
+  };
+}
+
+interface TelegramWindow extends Window {
+  Telegram?: { WebApp?: TelegramWebAppInstance };
+}
+
+export function getTelegramWebAppUser(): TelegramWebAppUser | null {
+  const tg = (window as TelegramWindow).Telegram?.WebApp;
+  const unsafeUser = tg?.initDataUnsafe?.user;
+  if (unsafeUser?.id !== undefined && unsafeUser?.id !== null && String(unsafeUser.id).trim()) {
+    const cleanId = String(unsafeUser.id).replace(/[^\d]/g, '');
+    if (cleanId) {
+      return { id: cleanId, firstName: unsafeUser.first_name };
+    }
+  }
+
+  // Fallback: parse user JSON from initData or URL hash tgWebAppData if initDataUnsafe is empty
+  try {
+    const rawData =
+      tg?.initData ||
+      new URLSearchParams(window.location.hash.replace(/^#/, '')).get('tgWebAppData') ||
+      new URLSearchParams(window.location.search).get('tgWebAppData') ||
+      '';
+    if (!rawData) return null;
+    const userJson = new URLSearchParams(rawData).get('user');
+    if (!userJson) return null;
+    const parsed = JSON.parse(userJson) as { id?: number | string; first_name?: string };
+    const cleanId = parsed?.id !== undefined ? String(parsed.id).replace(/[^\d]/g, '') : '';
+    return cleanId ? { id: cleanId, firstName: parsed.first_name } : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [appState, setAppState] = useState<PublicAppState>(() => getPublicStateFromStorage());
+  const [telegramUser, setTelegramUser] = useState<TelegramWebAppUser | null>(() =>
+    getTelegramWebAppUser(),
+  );
   const [activeTab, setActiveTab] = useState<NavTab>('banklar');
   const [showDisclaimer, setShowDisclaimer] = useState<boolean>(() => {
     try {
@@ -68,6 +117,21 @@ export default function App() {
 
   const fetchState = useCallback(() => {
     setAppState(getPublicStateFromStorage());
+  }, []);
+
+  // Initialize Telegram WebApp SDK on mount and extract user ID
+  useEffect(() => {
+    const tg = (window as TelegramWindow).Telegram?.WebApp;
+    try {
+      tg?.ready?.();
+      tg?.expand?.();
+    } catch {
+      // Ignore outside Telegram environment
+    }
+    const detected = getTelegramWebAppUser();
+    if (detected) {
+      setTelegramUser(detected);
+    }
   }, []);
 
   // Fetch video lessons from Supabase public.video_lessons on load
@@ -277,12 +341,15 @@ export default function App() {
         {activeTab === 'sos' && (
           <SosTab
             customScripts={appState.customScripts}
+            telegramUser={telegramUser}
             onCopy={handleCopy}
             onAppealSubmitted={() => void fetchState()}
           />
         )}
 
-        {activeTab === 'qarzlarim' && <DebtsTab onToast={showToast} />}
+        {activeTab === 'qarzlarim' && (
+          <DebtsTab telegramUser={telegramUser} onToast={showToast} />
+        )}
 
         {/* Quiet Footer */}
         <footer className="mt-10 border-t border-slate-200/80 pt-5 text-center text-xs text-slate-500">

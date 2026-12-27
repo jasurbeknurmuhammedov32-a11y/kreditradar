@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
+import { getTelegramWebAppUser, type TelegramWebAppUser } from '../App.tsx';
 import { COLLECTOR_SCRIPTS, SOS_CONTACTS } from '../data/protection.ts';
 import type { CollectorScript } from '../types.ts';
 import { addAppealLocally } from '../utils/clientStore.ts';
@@ -17,11 +18,17 @@ import { openExternalLink } from './VideoCover.tsx';
 
 interface SosTabProps {
   customScripts: CollectorScript[];
+  telegramUser?: TelegramWebAppUser | null;
   onCopy: (text: string, label: string) => void;
   onAppealSubmitted: () => void;
 }
 
-export function SosTab({ customScripts, onCopy, onAppealSubmitted }: SosTabProps) {
+export function SosTab({
+  customScripts,
+  telegramUser,
+  onCopy,
+  onAppealSubmitted,
+}: SosTabProps) {
   const allScripts = useMemo(() => [...customScripts, ...COLLECTOR_SCRIPTS], [customScripts]);
   const [showAllScripts, setShowAllScripts] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -50,17 +57,12 @@ export function SosTab({ customScripts, onCopy, onAppealSubmitted }: SosTabProps
     setFormStatus(null);
     setSubmitting(true);
     try {
-      const tgUserId = (
-        window as unknown as {
-          Telegram?: { WebApp?: { initDataUnsafe?: { user?: { id?: number | string } } } };
-        }
-      ).Telegram?.WebApp?.initDataUnsafe?.user?.id;
-
+      const resolvedTgUser = telegramUser ?? getTelegramWebAppUser();
       const result = addAppealLocally({
         type: appealType,
         name,
         contact,
-        telegramId: tgUserId !== undefined ? String(tgUserId) : undefined,
+        telegramId: resolvedTgUser?.id,
         bankName: appealType === 'Kredit muammosi' ? bankName : '',
         message,
       });

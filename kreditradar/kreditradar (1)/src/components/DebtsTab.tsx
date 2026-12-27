@@ -1,22 +1,14 @@
 import { Bell, Camera, Loader2, Plus, Trash2, Wallet, X } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { getTelegramWebAppUser, type TelegramWebAppUser } from '../App.tsx';
 import type { UserDebt } from '../types.ts';
 import { scanScheduleOcrClient, sendTelegramReminderClient } from '../utils/clientAi.ts';
 import { formatPercent, formatSom } from '../utils/finance.ts';
 
-interface TelegramWebAppGlobal {
-  Telegram?: {
-    WebApp?: {
-      initDataUnsafe?: {
-        user?: { id?: number; first_name?: string };
-      };
-    };
-  };
-}
-
 const STORAGE_KEY = 'kreditradar_user_debts_v1';
 
 interface DebtsTabProps {
+  telegramUser?: TelegramWebAppUser | null;
   onToast: (message: string) => void;
 }
 
@@ -31,7 +23,7 @@ function loadDebts(): UserDebt[] {
   }
 }
 
-export function DebtsTab({ onToast }: DebtsTabProps) {
+export function DebtsTab({ telegramUser, onToast }: DebtsTabProps) {
   const [debts, setDebts] = useState<UserDebt[]>(loadDebts);
   const [showForm, setShowForm] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -175,8 +167,8 @@ export function DebtsTab({ onToast }: DebtsTabProps) {
 
   const handleSendTestReminder = async () => {
     setReminderNotice(null);
-    const tgUser = (window as unknown as TelegramWebAppGlobal).Telegram?.WebApp?.initDataUnsafe?.user;
-    if (!tgUser?.id) {
+    const resolvedTgUser = telegramUser ?? getTelegramWebAppUser();
+    if (!resolvedTgUser?.id) {
       const msg =
         'Telegram foydalanuvchi ID aniqlanmadi. Eslatma olish uchun KreditRadar ilovasini Telegram Mini App ichidan oching.';
       setReminderNotice({ kind: 'err', text: msg });
@@ -197,9 +189,9 @@ export function DebtsTab({ onToast }: DebtsTabProps) {
               .join('\n')
           : 'Hozircha faol qarzlar ro‘yxatga kiritilmagan.';
 
-      const text = `🔔 KreditRadar — To‘lov eslatmalari yoqildi!\n\nAssalomu alaykum${tgUser.first_name ? `, ${tgUser.first_name}` : ''}!\nFaol qarzlaringiz: ${debts.length} ta\nOylik jami yuk: ${formatSom(summary.totalMonthly)}\n\n${activeSummary}\n\nTo‘lov kunidan oldin o‘z vaqtida eslatib boramiz.`;
+      const text = `🔔 KreditRadar — To‘lov eslatmalari yoqildi!\n\nAssalomu alaykum${resolvedTgUser.firstName ? `, ${resolvedTgUser.firstName}` : ''}!\nFaol qarzlaringiz: ${debts.length} ta\nOylik jami yuk: ${formatSom(summary.totalMonthly)}\n\n${activeSummary}\n\nTo‘lov kunidan oldin o‘z vaqtida eslatib boramiz.`;
 
-      await sendTelegramReminderClient({ userId: tgUser.id, message: text });
+      await sendTelegramReminderClient({ userId: resolvedTgUser.id, message: text });
       const okMsg = 'Sinov eslatma xabari Telegram botingizga yuborildi!';
       setReminderNotice({ kind: 'ok', text: okMsg });
       onToast(okMsg);

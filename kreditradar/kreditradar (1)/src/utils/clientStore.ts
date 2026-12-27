@@ -122,26 +122,7 @@ const DEFAULT_SYNC_META: SyncMeta = {
   status: 'idle',
 };
 
-const DEFAULT_APPEALS: AppealItem[] = [
-  {
-    id: 'app-1',
-    type: 'Kredit muammosi',
-    name: 'Dilshod Karimov',
-    contact: '@dilshod_k',
-    bankName: 'TBC Bank',
-    message: 'Shartnomada ko‘rsatilmagan qo‘shimcha SMS/sug‘urta xizmati haqida aniqlashtirish kerak.',
-    createdAt: '2026-12-22 14:18',
-  },
-  {
-    id: 'app-2',
-    type: 'Ilova taklifi',
-    name: 'Madina Tursunova',
-    contact: '+998 90 412-**-**',
-    message:
-      'Muddatidan oldin qisman yopish (dosrochnoe pogashenie) jadvalini ham qo‘shsangiz juda foydali bo‘lardi.',
-    createdAt: '2026-12-23 09:45',
-  },
-];
+const DEFAULT_APPEALS: AppealItem[] = [];
 
 export function safeHttpUrl(input: unknown, fallback = ''): string {
   if (typeof input !== 'string') return fallback;
@@ -538,8 +519,14 @@ export function loadClientState(): ClientStoredState {
             }
           : structuredClone(DEFAULT_SYNC_META),
       appeals: Array.isArray(raw.appeals)
-        ? (raw.appeals as AppealItem[])
-        : structuredClone(DEFAULT_APPEALS),
+        ? (raw.appeals as AppealItem[]).filter(
+            (a) =>
+              a &&
+              a.telegramId !== '501111042' &&
+              a.id !== 'app-1' &&
+              a.id !== 'app-2',
+          )
+        : [],
       stats: {
         totalUsers: Number((raw.stats as Record<string, unknown> | undefined)?.totalUsers) || 14820,
         activeToday: Number((raw.stats as Record<string, unknown> | undefined)?.activeToday) || 1264,
