@@ -127,6 +127,19 @@ const DEFAULT_SYNC_META: SyncMeta = {
 
 const DEFAULT_APPEALS: AppealItem[] = [];
 
+export function isFakeTestAppeal(a: AppealItem | null | undefined): boolean {
+  if (!a) return true;
+  if (a.telegramId === '501111042' || a.contact?.trim() === '501111042') return true;
+  if (a.id === 'app-1' || a.id === 'app-2') return true;
+  if (
+    a.name?.trim().toLowerCase() === 'jasur' &&
+    /ilova\s+zo['‘’]?r\s+ishlamoqda/i.test(a.message || '')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function safeHttpUrl(input: unknown, fallback = ''): string {
   if (typeof input !== 'string') return fallback;
   const trimmed = input.trim();
@@ -568,13 +581,7 @@ export function loadClientState(): ClientStoredState {
             }
           : structuredClone(DEFAULT_SYNC_META),
       appeals: Array.isArray(raw.appeals)
-        ? (raw.appeals as AppealItem[]).filter(
-            (a) =>
-              a &&
-              a.telegramId !== '501111042' &&
-              a.id !== 'app-1' &&
-              a.id !== 'app-2',
-          )
+        ? (raw.appeals as AppealItem[]).filter((a) => !isFakeTestAppeal(a))
         : [],
       stats: {
         totalUsers: Number((raw.stats as Record<string, unknown> | undefined)?.totalUsers) || 14820,
@@ -673,7 +680,7 @@ export function addAppealLocally(input: {
 }
 
 export function loadAppealsLocally(): AppealItem[] {
-  return loadClientState().appeals;
+  return loadClientState().appeals.filter((a) => !isFakeTestAppeal(a));
 }
 
 export function markAppealRepliedLocally(

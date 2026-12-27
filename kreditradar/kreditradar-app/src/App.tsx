@@ -60,23 +60,41 @@ export function getTelegramWebAppUser(): TelegramWebAppUser | null {
     }
   }
 
-  // Fallback: parse user JSON from initData or URL hash/query tgWebAppData (mobile & Desktop)
+  // Fallback: parse user JSON from initData or window.location.hash / search tgWebAppData (Direct Links)
   try {
-    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const hashStr = window.location.hash.replace(/^#/, '');
+    const hashParams = new URLSearchParams(hashStr);
     const searchParams = new URLSearchParams(window.location.search);
-    const rawData =
-      tg?.initData ||
-      hashParams.get('tgWebAppData') ||
-      searchParams.get('tgWebAppData') ||
-      '';
-    if (!rawData) return null;
-    const decodedData = rawData.includes('%') ? decodeURIComponent(rawData) : rawData;
-    const userJson =
-      new URLSearchParams(rawData).get('user') || new URLSearchParams(decodedData).get('user');
-    if (!userJson) return null;
-    const parsed = JSON.parse(userJson) as { id?: number | string; first_name?: string };
-    const cleanId = parsed?.id !== undefined ? String(parsed.id).replace(/[^\d]/g, '') : '';
-    return cleanId ? { id: cleanId, firstName: parsed.first_name } : null;
+    const candidates = [
+      tg?.initData || '',
+      hashParams.get('tgWebAppData') || '',
+      searchParams.get('tgWebAppData') || '',
+      hashStr,
+    ].filter(Boolean);
+
+    for (const rawData of candidates) {
+      const variants = [rawData];
+      try {
+        const once = decodeURIComponent(rawData);
+        if (once !== rawData) variants.push(once);
+        const twice = decodeURIComponent(once);
+        if (twice !== once) variants.push(twice);
+      } catch {
+        // Keep raw variant
+      }
+
+      for (const variant of variants) {
+        const userParam = new URLSearchParams(variant).get('user');
+        if (!userParam) continue;
+        const userJson = userParam.startsWith('{') ? userParam : decodeURIComponent(userParam);
+        const parsed = JSON.parse(userJson) as { id?: number | string; first_name?: string };
+        const cleanId = parsed?.id !== undefined ? String(parsed.id).replace(/[^\d]/g, '') : '';
+        if (cleanId) {
+          return { id: cleanId, firstName: parsed.first_name };
+        }
+      }
+    }
+    return null;
   } catch {
     return null;
   }

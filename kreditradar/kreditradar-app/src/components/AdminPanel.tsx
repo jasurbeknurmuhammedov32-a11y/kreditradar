@@ -303,7 +303,14 @@ export function AdminPanel({
 
   // Load appeals and sync video_lessons from Supabase on mount
   useEffect(() => {
-    setAppeals(loadAppealsLocally());
+    setAppeals(
+      loadAppealsLocally().filter(
+        (a) =>
+          a.telegramId !== '501111042' &&
+          a.contact !== '501111042' &&
+          !/ilova\s+zo['‘’]?r\s+ishlamoqda/i.test(a.message || ''),
+      ),
+    );
     let active = true;
     void fetchVideoLessonsFromSupabase().then((res) => {
       if (active && res.fromSupabase) {
@@ -1133,13 +1140,28 @@ export function AdminPanel({
                       Yangilangan: {state.settings.cbuIndicators.updatedAt} · AI post va infografikada avtomatik ishlatiladi
                     </p>
                   </div>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="h-10 rounded-xl bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E3A8A] disabled:opacity-60"
-                  >
-                    {saving ? 'Saqlanmoqda...' : 'Indikatorlarni saqlash'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={syncingOfficial}
+                      onClick={handleSyncOfficial}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0F172A] disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${syncingOfficial ? 'animate-spin' : ''}`} />
+                      <span>
+                        {syncingOfficial
+                          ? 'CBU.uz tekshirilmoqda...'
+                          : '🔄 CBU.uz dan AI orqali yangilash'}
+                      </span>
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="h-10 rounded-xl bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E3A8A] disabled:opacity-60"
+                    >
+                      {saving ? 'Saqlanmoqda...' : 'Indikatorlarni saqlash'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">

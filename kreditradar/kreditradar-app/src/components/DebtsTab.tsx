@@ -1,6 +1,6 @@
 import { Bell, Camera, Loader2, Plus, Trash2, Wallet, X } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { getTelegramWebAppUser, type TelegramWebAppUser } from '../App.tsx';
+import { getTelegramUserId, getTelegramWebAppUser, type TelegramWebAppUser } from '../App.tsx';
 import type { UserDebt } from '../types.ts';
 import { scanScheduleOcrClient, sendTelegramReminderClient } from '../utils/clientAi.ts';
 import { formatPercent, formatSom } from '../utils/finance.ts';
@@ -165,14 +165,27 @@ export function DebtsTab({ telegramUser, onToast }: DebtsTabProps) {
     );
   };
 
+  const openRemindersBot = () => {
+    const botLink = 'https://t.me/kredit_radar_bot?start=reminders';
+    const tgWebApp = (
+      window as unknown as {
+        Telegram?: { WebApp?: { openTelegramLink?: (url: string) => void } };
+      }
+    ).Telegram?.WebApp;
+    if (tgWebApp?.openTelegramLink) {
+      tgWebApp.openTelegramLink(botLink);
+    } else {
+      window.location.href = botLink;
+    }
+  };
+
   const handleSendTestReminder = async () => {
     setReminderNotice(null);
-    const resolvedTgUser = telegramUser ?? getTelegramWebAppUser();
+    const resolvedId = telegramUser?.id ?? getTelegramUserId();
+    const resolvedTgUser =
+      telegramUser ?? getTelegramWebAppUser() ?? (resolvedId ? { id: resolvedId } : null);
     if (!resolvedTgUser?.id) {
-      const msg =
-        'Telegram foydalanuvchi ID aniqlanmadi. Eslatma olish uchun KreditRadar ilovasini Telegram Mini App ichidan oching.';
-      setReminderNotice({ kind: 'err', text: msg });
-      onToast(msg);
+      openRemindersBot();
       return;
     }
 
@@ -199,22 +212,13 @@ export function DebtsTab({ telegramUser, onToast }: DebtsTabProps) {
       const status = (err as { status?: number; code?: string })?.status;
       const code = (err as { code?: string })?.code;
       const errMsg = err instanceof Error ? err.message : 'Telegram xabar yuborib bo‘lmadi.';
-      if (status === 403 || code === 'TELEGRAM_FORBIDDEN' || /403|forbidden|can't initiate/i.test(errMsg)) {
-        const botLink = 'https://t.me/kredit_radar_bot?start=reminders';
-        const redirectMsg =
-          'Eslatmalarni yoqish uchun Telegram botda /start tugmasini bosing — botga yo‘naltirilmoqdasiz.';
-        setReminderNotice({ kind: 'err', text: redirectMsg });
-        onToast(redirectMsg);
-        const tgWebApp = (
-          window as unknown as {
-            Telegram?: { WebApp?: { openTelegramLink?: (url: string) => void } };
-          }
-        ).Telegram?.WebApp;
-        if (tgWebApp?.openTelegramLink) {
-          tgWebApp.openTelegramLink(botLink);
-        } else {
-          window.location.href = botLink;
-        }
+      if (
+        status === 403 ||
+        code === 'TELEGRAM_FORBIDDEN' ||
+        code === 'TELEGRAM_CHAT_NOT_FOUND' ||
+        /403|forbidden|can't initiate|chat not found/i.test(errMsg)
+      ) {
+        openRemindersBot();
         return;
       }
       setReminderNotice({ kind: 'err', text: errMsg });
