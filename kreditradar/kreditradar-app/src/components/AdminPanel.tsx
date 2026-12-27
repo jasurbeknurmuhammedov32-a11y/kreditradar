@@ -31,6 +31,7 @@ import {
   type AdminEntry,
   type AppealItem,
   type AppSettings,
+  type BackgroundSyncStatus,
   type BankOffer,
   type CoverTemplateId,
   type GroundedSource,
@@ -48,6 +49,7 @@ import {
   sendTelegramReminderClient,
   syncBankRatesWithAiClient,
   syncOfficialDataClient,
+  triggerBackgroundDeepSync,
 } from '../utils/clientAi.ts';
 import {
   addProtectionPostLocally,
@@ -57,6 +59,8 @@ import {
   deleteProtectionPostLocally,
   deleteSosScriptLocally,
   deleteVideoLessonFromSupabase,
+  fetchBanksFromSupabase,
+  fetchSyncStatusFromSupabase,
   fetchVideoLessonsFromSupabase,
   getBankProducts,
   getGeminiApiKey,
@@ -162,6 +166,7 @@ export function AdminPanel({
   const [syncingOfficial, setSyncingOfficial] = useState(false);
   const [syncingAiRates, setSyncingAiRates] = useState(false);
   const [aiSyncProgress, setAiSyncProgress] = useState<DeepSyncProgress | null>(null);
+  const [bgSyncStatus, setBgSyncStatus] = useState<BackgroundSyncStatus | null>(null);
   const [syncError, setSyncError] = useState('');
 
   // Appeal inline Telegram reply state
@@ -199,6 +204,31 @@ export function AdminPanel({
     setCorporateLoansTrln(String(ind.corporateLoansTrln));
     setBorrowersMln(String(ind.borrowersMln));
   }, [state.settings.cbuIndicators]);
+
+  // Monitor autonomous background sync_status in Supabase (survives closing/reopening the app)
+  useEffect(() => {
+    let active = true;
+    const poll = async () => {
+      const remote = await fetchSyncStatusFromSupabase();
+      if (!active || !remote) return;
+      setBgSyncStatus((prev) => {
+        if (prev?.status === 'running' && remote.status === 'completed') {
+          void fetchBanksFromSupabase().then((res) => {
+            if (active && res.fromSupabase) onStateUpdate(res.state);
+          });
+        }
+        return remote;
+      });
+    };
+    void poll();
+    const timer = setInterval(() => {
+      void poll();
+    }, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [onStateUpdate]);
 
   // Bank add/edit state
   const [editingBank, setEditingBank] = useState<BankOffer | null>(null);
@@ -332,8 +362,33 @@ export function AdminPanel({
 
   const handleSyncBankRatesAi = async () => {
     setSyncingAiRates(true);
-    setAiSyncProgress({ batch: 1, totalBatches: 3, checkedBanks: 0, totalBanks: state.banks.length });
     try {
+      const bg = await triggerBackgroundDeepSync();
+      if (bg.started) {
+        onToast(bg.message);
+        const latest = await fetchSyncStatusFromSupabase();
+        if (latest) {
+          setBgSyncStatus(latest);
+        } else {
+          setBgSyncStatus({
+            status: 'running',
+            currentStep: 0,
+            totalSteps: 10,
+            currentCategory: 'Avtokredit',
+            updatedBanksCount: 0,
+            updatedTariffsCount: 0,
+            startedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            completedAt: null,
+            message: bg.message,
+          });
+        }
+        return;
+      }
+
+      // Preview / non-serverless fallback: run deep sync directly in browser
+      onToast(bg.message);
+      setAiSyncProgress({ batch: 1, totalBatches: 3, checkedBanks: 0, totalBanks: state.banks.length });
       const result = await syncBankRatesWithAiClient((progress) => {
         setAiSyncProgress(progress);
       });
@@ -930,22 +985,56 @@ export function AdminPanel({
       {/* Scrollable Workspace */}
       <main className="flex-1 overflow-y-auto p-4 md:p-6">
         <div className="mx-auto max-w-6xl space-y-5">
-          {/* Official CBU / Bankxizmatlari.uz Auto-Sync Control Bar (shown on Statistika va MB & Banklar) */}
-          {(tab === 'overview' || tab === 'banks') && (
+          {/* Unified Autonomous Background Deep Sync Control Bar (shown only inside Banklar tab) */}
+          {tab === 'banks' && (
             <div className="kr-card p-4 sm:p-5 space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-[#0F172A]">
                     Avto-sinxronizatsiya (har 24 soatda avtomatik)
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
-                    Oxirgi avtomatik yangilanish:{' '}
+                    Oxirgi yangilanish:{' '}
                     <span className="font-semibold text-[#0F172A]">
-                      {state.syncMeta?.lastSyncDateDisplay || 'Hali yangilanmagan'}
+                      {bgSyncStatus?.completedAt
+                        ? bgSyncStatus.completedAt.slice(0, 16).replace('T', ' ')
+                        : state.syncMeta?.lastSyncDateDisplay || 'Hali yangilanmagan'}
                     </span>{' '}
-                    • Manba: {state.syncMeta?.sourceSummary || 'CBU.uz / Bankxizmatlari.uz'}
+                    • Manba: bank.uz / bankxizmatlari.uz / depozit.uz / cbu.uz
                   </p>
-                  {state.syncMeta?.message && (
+                  {bgSyncStatus?.status === 'running' && (
+                    <div className="mt-2 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-[#1E3A8A]">
+                        <span>
+                          Fon rejimida ishlamoqda: {Math.min(bgSyncStatus.currentStep + 1, bgSyncStatus.totalSteps)}/{bgSyncStatus.totalSteps}
+                          {bgSyncStatus.currentCategory ? ` · ${bgSyncStatus.currentCategory}` : ''}
+                        </span>
+                        <span className="tabular-nums">
+                          {bgSyncStatus.updatedBanksCount} bank · {bgSyncStatus.updatedTariffsCount} tarif
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-blue-100">
+                        <div
+                          className="h-full rounded-full bg-[#1E3A8A] transition-all duration-500"
+                          style={{
+                            width: `${Math.max(
+                              6,
+                              Math.min(
+                                100,
+                                Math.round((bgSyncStatus.currentStep / Math.max(1, bgSyncStatus.totalSteps)) * 100),
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {bgSyncStatus?.status === 'completed' && bgSyncStatus.message && (
+                    <p className="mt-1.5 inline-flex items-center rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                      ✅ {bgSyncStatus.message}
+                    </p>
+                  )}
+                  {!bgSyncStatus?.message && state.syncMeta?.message && (
                     <p className="mt-1.5 inline-flex items-center rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
                       {state.syncMeta.status === 'ok'
                         ? state.syncMeta.message
@@ -956,15 +1045,23 @@ export function AdminPanel({
 
                 <button
                   type="button"
-                  disabled={syncingOfficial}
-                  onClick={handleSyncOfficial}
+                  disabled={syncingAiRates || syncingOfficial || bgSyncStatus?.status === 'running'}
+                  onClick={handleSyncBankRatesAi}
                   className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-center text-xs font-semibold text-white transition-colors hover:bg-[#0F172A] disabled:opacity-60 sm:whitespace-nowrap"
                 >
-                  <RefreshCw className={`h-4 w-4 shrink-0 ${syncingOfficial ? 'animate-spin' : ''}`} />
+                  {syncingAiRates || bgSyncStatus?.status === 'running' ? (
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 shrink-0" />
+                  )}
                   <span>
-                    {syncingOfficial
-                      ? 'Rasmiy bazadan tekshirilmoqda...'
-                      : '🔄 Rasmiy bazadan avtomatik yangilash (CBU / Bankxizmatlari.uz)'}
+                    {syncingAiRates
+                      ? aiSyncProgress
+                        ? `Tekshirilmoqda: ${aiSyncProgress.batch}/${aiSyncProgress.totalBatches} (${aiSyncProgress.checkedBanks}/${aiSyncProgress.totalBanks})`
+                        : 'Fon rejimida ishga tushirilmoqda...'
+                      : bgSyncStatus?.status === 'running'
+                        ? `Fon rejimida ishlamoqda (${bgSyncStatus.currentStep}/${bgSyncStatus.totalSteps})...`
+                        : '🚀 Barcha kredit turlarini chuqur yangilash (Fon rejimida)'}
                   </span>
                 </button>
               </div>
@@ -975,23 +1072,26 @@ export function AdminPanel({
                 </p>
               )}
 
-              {state.syncMeta?.sources && state.syncMeta.sources.length > 0 && (
+              {(bgSyncStatus?.sources?.length || state.syncMeta?.sources?.length) ? (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 pt-2.5">
                   <span className="text-[11px] font-semibold text-slate-500">Tasdiqlangan manbalar:</span>
-                  {state.syncMeta.sources.filter((s) => isSafeHttpUrl(s.url)).map((src) => (
-                    <a
-                      key={src.url}
-                      href={src.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1E3A8A] hover:underline"
-                    >
-                      <ExternalLink className="h-3 w-3 shrink-0" />
-                      <span className="max-w-[200px] truncate">{formatSourceLabel(src)}</span>
-                    </a>
-                  ))}
+                  {(bgSyncStatus?.sources?.length ? bgSyncStatus.sources : state.syncMeta?.sources || [])
+                    .filter((s) => isSafeHttpUrl(s.url))
+                    .slice(0, 6)
+                    .map((src) => (
+                      <a
+                        key={src.url}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1E3A8A] hover:underline"
+                      >
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                        <span className="max-w-[200px] truncate">{formatSourceLabel(src)}</span>
+                      </a>
+                    ))}
                 </div>
-              )}
+              ) : null}
             </div>
           )}
 
@@ -1327,25 +1427,6 @@ export function AdminPanel({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={syncingAiRates}
-                    onClick={handleSyncBankRatesAi}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-xs font-semibold text-white hover:bg-[#0F172A] disabled:opacity-60"
-                  >
-                    {syncingAiRates ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Sparkles className="h-4 w-4" />
-                    )}
-                    <span>
-                      {syncingAiRates
-                        ? aiSyncProgress
-                          ? `Tekshirilmoqda: ${aiSyncProgress.batch}/${aiSyncProgress.totalBatches} (${aiSyncProgress.checkedBanks}/${aiSyncProgress.totalBanks})`
-                          : 'Rasmiy saytlar qidirilmoqda...'
-                        : 'Stavkalarni AI orqali yangilash'}
-                    </span>
-                  </button>
                   <button
                     type="button"
                     onClick={openNewBankForm}
@@ -1990,7 +2071,7 @@ export function AdminPanel({
                         </div>
                       )}
 
-                      {lawyerSources.length > 0 && (
+                      {lawyerSources.length > 0 && !/📚\s*Rasmiy manba/i.test(lawyerArticle) && (
                         <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
                           <p className="text-[11px] font-semibold text-slate-600">
                             Topilgan rasmiy havolalar ({lawyerSources.length})

@@ -43,6 +43,8 @@ export interface GroundedSource {
   title?: string;
 }
 
+export type LoanMarketType = 'Birlamchi' | 'Ikkilamchi' | 'Elektromobil' | 'Barchasi';
+
 export interface LoanProduct {
   id: string;
   name: string;
@@ -53,8 +55,27 @@ export interface LoanProduct {
   maxTermMonths: number;
   graceMonths?: number;
   downPaymentPct?: number;
+  downPaymentMin?: number; // 0, 15, 20, 25, 30...
+  incomeProofRequired?: boolean;
+  marketType?: LoanMarketType;
   eligibility: string;
   sourceNote?: string;
+  sourceUrl?: string;
+}
+
+export interface BackgroundSyncStatus {
+  id?: string;
+  status: 'idle' | 'running' | 'completed' | 'error';
+  currentStep: number;
+  totalSteps: number;
+  currentCategory: string | null;
+  updatedBanksCount: number;
+  updatedTariffsCount: number;
+  startedAt: string | null;
+  updatedAt: string | null;
+  completedAt: string | null;
+  message: string;
+  sources?: GroundedSource[];
 }
 
 export interface BankOffer {

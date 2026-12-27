@@ -842,8 +842,9 @@ function buildRealisticProducts(bank: BankOffer): LoanProduct[] {
   const appName = BANK_APP_NAMES[id] || bank.name;
   const isDigital = DIGITAL_ONLY_IDS.has(id);
   const host = bank.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '');
+  const sourceUrl = bank.website;
 
-  // 1) Ta'lim krediti (davlat dasturi asosida)
+  // 1) Ta'lim krediti (faqat davlat dasturida qatnashadigan banklarda)
   if (typeof bank.rates["Ta'lim"] === 'number') {
     const eduRate = bank.rates["Ta'lim"];
     products.push({
@@ -855,39 +856,54 @@ function buildRealisticProducts(bank: BankOffer): LoanProduct[] {
       maxAmountMln: 100,
       maxTermMonths: 180,
       graceMonths: 6,
+      downPaymentMin: 0,
+      incomeProofRequired: true,
+      marketType: 'Barchasi',
       eligibility:
         'Faqat kunduzgi OTM talabalari uchun (xotin-qizlar uchun 0% imtiyozli subsidiya mavjud).',
       sourceNote: host,
+      sourceUrl,
     });
   }
 
-  // 2) Mikroqarz & Onlayn mikroqarz
+  // 2) Mikroqarz & Onlayn mikroqarz (faqat mikroqarz taklif qiladigan banklarda)
   if (typeof bank.rates.Mikroqarz === 'number') {
-    const base = bank.rates.Mikroqarz;
+    const mkBase = bank.rates.Mikroqarz;
     if (isDigital) {
-      products.push({
-        id: `${id}-online-mk`,
-        name: `${appName} — Onlayn mikroqarz`,
-        category: 'Onlayn mikroqarz',
-        minRate: base,
-        maxRate: round1(base + 8),
-        maxAmountMln: Math.min(bank.maxAmountMln, 100),
-        maxTermMonths: Math.min(bank.maxTermMonths, 36),
-        eligibility:
-          'Barcha jismoniy shaxslar uchun (scoring va KATM kredit tarixi asosida, garovsiz).',
-        sourceNote: host,
-      });
+      // Digital-only banks: only real online microloan / credit card offerings
       if (id !== 'avobank') {
         products.push({
+          id: `${id}-online-mk`,
+          name: `${appName} — Onlayn mikroqarz`,
+          category: 'Onlayn mikroqarz',
+          minRate: mkBase,
+          maxRate: round1(mkBase + 8),
+          maxAmountMln: Math.min(bank.maxAmountMln, 100),
+          maxTermMonths: Math.min(bank.maxTermMonths, 36),
+          downPaymentMin: 0,
+          incomeProofRequired: false,
+          marketType: 'Barchasi',
+          eligibility:
+            'Barcha jismoniy shaxslar uchun (scoring va KATM kredit tarixi asosida, garovsiz).',
+          sourceNote: host,
+          sourceUrl,
+        });
+      }
+      if (id === 'tbcbank' || id === 'anorbank') {
+        products.push({
           id: `${id}-mk-std`,
-          name: 'Katta limitli mikroqarz',
+          name: `${appName} — Katta limitli mikroqarz`,
           category: 'Mikroqarz',
-          minRate: round1(base + 1),
-          maxRate: round1(base + 6),
+          minRate: round1(mkBase + 1),
+          maxRate: round1(mkBase + 6),
           maxAmountMln: Math.min(bank.maxAmountMln, 100),
           maxTermMonths: Math.min(bank.maxTermMonths, 48),
+          downPaymentMin: 0,
+          incomeProofRequired: true,
+          marketType: 'Barchasi',
           eligibility: 'Rasmiy daromad yoki so‘nggi 6 oylik karta aylanmasi asosida.',
           sourceNote: host,
+          sourceUrl,
         });
       }
     } else {
@@ -895,46 +911,58 @@ function buildRealisticProducts(bank: BankOffer): LoanProduct[] {
         id: `${id}-mk`,
         name: 'Mikroqarz (ish haqi / filial)',
         category: 'Mikroqarz',
-        minRate: base,
-        maxRate: round1(base + 4.5),
+        minRate: mkBase,
+        maxRate: round1(mkBase + 4.5),
         maxAmountMln: 100,
         maxTermMonths: 36,
+        downPaymentMin: 0,
+        incomeProofRequired: true,
+        marketType: 'Barchasi',
         eligibility: 'Rasmiy daromad / ish haqi loyihasi asosida (kafil yoki sug‘urta bilan).',
         sourceNote: host,
+        sourceUrl,
       });
       products.push({
         id: `${id}-online-mk`,
         name: `Onlayn mikroqarz (${appName})`,
         category: 'Onlayn mikroqarz',
-        minRate: round1(base + 1.5),
-        maxRate: round1(base + 6.5),
+        minRate: round1(mkBase + 1.5),
+        maxRate: round1(mkBase + 6.5),
         maxAmountMln: 100,
         maxTermMonths: 36,
+        downPaymentMin: 0,
+        incomeProofRequired: false,
+        marketType: 'Barchasi',
         eligibility: 'Barcha jismoniy shaxslar uchun (FaceID va avtomatik scoring orqali).',
         sourceNote: host,
+        sourceUrl,
       });
     }
   }
 
-  // 3) Iste'mol krediti
+  // 3) Iste'mol krediti (faqat amalda mavjud banklarda)
   if (CONSUMER_LOAN_IDS.has(id)) {
-    const refRate = bank.rates.Mikroqarz ?? bank.rates.Avtokredit ?? bank.minRate;
-    const min = round1(Math.max(20.5, refRate - 0.5));
+    const consumerRef = bank.rates.Mikroqarz ?? bank.rates.Avtokredit ?? bank.minRate;
+    const consumerMin = round1(Math.max(20.5, consumerRef - 0.5));
     products.push({
       id: `${id}-istemol`,
       name: "Iste'mol krediti (tovar va xizmatlar)",
       category: "Iste'mol krediti",
-      minRate: min,
-      maxRate: round1(min + 4),
+      minRate: consumerMin,
+      maxRate: round1(consumerMin + 4),
       maxAmountMln: 150,
       maxTermMonths: 36,
+      downPaymentMin: 0,
+      incomeProofRequired: true,
+      marketType: 'Barchasi',
       eligibility:
         'Rasmiy daromadga ega fuqarolar uchun (sotuvchi tashkilot hisobiga o‘tkaziladi).',
       sourceNote: host,
+      sourceUrl,
     });
   }
 
-  // 4) Avtokredit
+  // 4) Avtokredit (faqat avtokredit taklif qiladigan banklarda)
   if (typeof bank.rates.Avtokredit === 'number') {
     const autoBase = bank.rates.Avtokredit;
     products.push({
@@ -946,9 +974,13 @@ function buildRealisticProducts(bank: BankOffer): LoanProduct[] {
       maxAmountMln: Math.min(Math.max(bank.maxAmountMln, 300), 600),
       maxTermMonths: 60,
       downPaymentPct: 20,
+      downPaymentMin: 20,
+      incomeProofRequired: true,
+      marketType: 'Birlamchi',
       eligibility:
         'Rasmiy daromad asosida; diler/hamkor avtomobillar uchun pasaytirilgan stavka, boshlang‘ich to‘lov 20% dan.',
       sourceNote: host,
+      sourceUrl,
     });
     if (!isDigital && id !== 'kdb') {
       products.push({
@@ -960,17 +992,22 @@ function buildRealisticProducts(bank: BankOffer): LoanProduct[] {
         maxAmountMln: 350,
         maxTermMonths: 48,
         downPaymentPct: 25,
+        downPaymentMin: 25,
+        incomeProofRequired: false,
+        marketType: 'Ikkilamchi',
         eligibility:
           'Barcha jismoniy shaxslar uchun (rasmiy daromad yoki yuqori boshlang‘ich badal bilan, mashina garovda).',
         sourceNote: host,
+        sourceUrl,
       });
     }
   }
 
-  // 5) Ipoteka (birlamchi & ikkilamchi)
+  // 5) Ipoteka (birlamchi & ikkilamchi — faqat haqiqiy ipoteka banklarida)
   if (typeof bank.rates.Ipoteka === 'number') {
     const ipBase = bank.rates.Ipoteka;
     const isStateSubsidized = ipBase <= 18.5;
+    const dpPrimary = isStateSubsidized ? 15 : 25;
     products.push({
       id: `${id}-ipoteka-1`,
       name: isStateSubsidized ? 'Ipoteka — birlamchi bozor (imtiyozli)' : 'Ipoteka — birlamchi bozor',
@@ -980,11 +1017,15 @@ function buildRealisticProducts(bank: BankOffer): LoanProduct[] {
       maxAmountMln: Math.max(bank.maxAmountMln, 420),
       maxTermMonths: isStateSubsidized ? 240 : 120,
       graceMonths: isStateSubsidized ? 6 : 0,
-      downPaymentPct: isStateSubsidized ? 15 : 25,
+      downPaymentPct: dpPrimary,
+      downPaymentMin: dpPrimary,
+      incomeProofRequired: true,
+      marketType: 'Birlamchi',
       eligibility: isStateSubsidized
         ? 'Rasmiy daromad asosida yangi qurilgan kvartiralar uchun (subsidiyali dasturda limit mavjud).'
         : 'Rasmiy daromad va sotib olinayotgan ko‘chmas mulk garovi asosida.',
       sourceNote: host,
+      sourceUrl,
     });
 
     products.push({
@@ -996,13 +1037,17 @@ function buildRealisticProducts(bank: BankOffer): LoanProduct[] {
       maxAmountMln: Math.max(bank.maxAmountMln, 400),
       maxTermMonths: 120,
       downPaymentPct: 25,
+      downPaymentMin: 25,
+      incomeProofRequired: true,
+      marketType: 'Ikkilamchi',
       eligibility:
         'Barcha jismoniy shaxslar uchun (rasmiy daromad / kadastr va mustaqil baholash talab etiladi).',
       sourceNote: host,
+      sourceUrl,
     });
   }
 
-  // 6) Yashil kredit / Quyosh panellari
+  // 6) Yashil kredit / Quyosh panellari (faqat real dastur mavjud banklarda)
   if (GREEN_LOAN_IDS.has(id)) {
     const baseGreen = id === 'sqb' || id === 'nbu' || id === 'agrobank' || id === 'brb' ? 19.5 : 21.0;
     products.push({
@@ -1014,50 +1059,67 @@ function buildRealisticProducts(bank: BankOffer): LoanProduct[] {
       maxAmountMln: 100,
       maxTermMonths: 60,
       graceMonths: 6,
+      downPaymentMin: 0,
+      incomeProofRequired: true,
+      marketType: 'Barchasi',
       eligibility:
         'Uy-joy yoki hovli egalari uchun (quyosh paneli, geliokollektor va issiqlik nasosi sotib olish maqsadida).',
       sourceNote: host,
+      sourceUrl,
     });
   }
 
-  // 7) Overdraft / Kredit karta
+  // 7) Overdraft / Kredit karta (faqat real overdraft / kredit karta mavjud banklarda)
   if (OVERDRAFT_IDS.has(id)) {
     const ovRate = id === 'avobank' ? 27.0 : round1((bank.rates.Mikroqarz ?? 24.5) + 0.5);
     products.push({
       id: `${id}-overdraft`,
-      name: id === 'avobank' ? 'AVO platinum kredit kartasi (imtiyozli davr)' : 'Overdraft (ish haqi kartasi)',
+      name:
+        id === 'avobank'
+          ? 'AVO platinum kredit kartasi (imtiyozli davr)'
+          : 'Overdraft (ish haqi kartasi)',
       category: 'Overdraft',
       minRate: ovRate,
       maxRate: round1(ovRate + 9),
       maxAmountMln: id === 'avobank' ? 50 : 60,
       maxTermMonths: 12,
       graceMonths: id === 'avobank' ? 1 : 0,
+      downPaymentMin: 0,
+      incomeProofRequired: id !== 'avobank' && !isDigital,
+      marketType: 'Barchasi',
       eligibility:
         id === 'avobank'
           ? 'Barcha jismoniy shaxslar uchun (45 kungacha foizsiz davr, keyin karta tarifi bo‘yicha).'
           : 'Faqat ushbu bank ish haqi loyihasi karta egalari uchun (daromadning 3–4 barobarigacha).',
       sourceNote: host,
+      sourceUrl,
     });
   }
 
   // 8) Tadbirkorlik / O‘zini o‘zi band qilganlar krediti
   if (BUSINESS_IDS.has(id)) {
-    const isState = id === 'brb' || id === 'mkbank' || id === 'xalqbanki' || id === 'agrobank';
+    const isStateBiz =
+      id === 'brb' || id === 'mkbank' || id === 'xalqbanki' || id === 'agrobank' || id === 'nbu';
+    const bizMin = isStateBiz ? 18.0 : 23.0;
     products.push({
       id: `${id}-biznes`,
-      name: isState
+      name: isStateBiz
         ? 'Oilaviy tadbirkorlik / Biznesga birinchi qadam'
         : 'Kichik biznes va YaTT krediti',
       category: 'Tadbirkorlik',
-      minRate: isState ? 18.0 : 23.0,
-      maxRate: isState ? 24.0 : 28.0,
-      maxAmountMln: isState ? 300 : 500,
+      minRate: bizMin,
+      maxRate: round1(bizMin + 5.5),
+      maxAmountMln: isStateBiz ? 300 : 500,
       maxTermMonths: 36,
-      graceMonths: isState ? 6 : 3,
-      eligibility: isState
+      graceMonths: isStateBiz ? 6 : 3,
+      downPaymentMin: 0,
+      incomeProofRequired: true,
+      marketType: 'Barchasi',
+      eligibility: isStateBiz
         ? 'O‘zini o‘zi band qilganlar, YaTT va kichik biznes subyektlari uchun (loyiha asosida).'
         : 'Ro‘yxatdan o‘tgan YaTT va MChJlar uchun (so‘nggi 6–12 oylik hisob aylanmasi asosida).',
       sourceNote: host,
+      sourceUrl,
     });
   }
 

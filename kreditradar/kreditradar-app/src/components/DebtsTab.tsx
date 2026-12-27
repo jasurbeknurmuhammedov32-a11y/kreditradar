@@ -300,7 +300,7 @@ export function DebtsTab({ telegramUser, onToast }: DebtsTabProps) {
           ) : (
             <Bell className="h-4 w-4" />
           )}
-          <span>{reminderLoading ? 'Xabar yuborilmoqda...' : '🔔 Eslatmalarni yoqish'}</span>
+          <span>{reminderLoading ? 'Xabar yuborilmoqda...' : 'Eslatmalarni yoqish'}</span>
         </button>
       </div>
 

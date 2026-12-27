@@ -13,6 +13,7 @@ import {
   buildPublicState,
   canonicalizeLoanCategory,
   computeMinRate,
+  getAdminTelegramId,
   getGeminiApiKey,
   getTelegramBotToken,
   loadClientState,
@@ -666,7 +667,7 @@ export async function askLawyerClient(payload: {
   if (!isSuggest && question.length < 5) {
     throw new Error('Yuridik savolni batafsilroq kiriting.');
   }
-  const { dateDot } = formatTashkentDateTime(new Date());
+  const currentDateRu = new Date().toLocaleDateString('ru-RU');
 
   const result = await callGeminiWithSearchFallback({
     trySearch: true,
@@ -691,7 +692,8 @@ QAT’IY FAKT-CHEKING VA IMLO QOIDASI:
 - 100% grammatik jihatdan xatosiz o‘zbek lotin alifbosida yozing (imlo xatolarini, masalan: "to'lasnga" -> "to‘lashga", "fribgar" -> "firibgar" kabi so‘zlarni to‘liq to‘g‘rilang).
 
 FORMAT QOIDASI (###, **, *, __, ---, # ISHLATMANG; faqat havolalarda [Manba nomi](https://...) formatidan foydalaning):
-"4. Tekshirilgan vaqt" degan sun’iy sarlavha UMUMAN yozmang! Javobning eng oxirida faqat tabiiy manba qatori tursin:
+- Matn o‘rtasida alohida "2. Rasmiy manbalar" bo‘limi UMUMAN yozmang — barcha rasmiy manbalar va sana FAQAT javobning eng pastida (bitta joyda) chiqadi!
+- "4. Tekshirilgan vaqt" kabi sun’iy sarlavha UMUMAN yozmang!
 
 [SARLAVHA]
 (Imlosi to‘g‘rilangan, qisqa va aniq savol yoki mavzu nomi — 1 qator)
@@ -700,13 +702,8 @@ FORMAT QOIDASI (###, **, *, __, ---, # ISHLATMANG; faqat havolalarda [Manba nomi
 1. Qonuniy xulosa
 (Oddiy fuqaro darhol tushunadigan aniq va to‘g‘ridan-to‘g‘ri huquqiy xulosa.)
 
-2. Rasmiy manbalar
-(Haqiqiy qonunlar, Markaziy bank nizomlari, Oliy sud Plenum qarorlari va bosiladigan [Manba nomi](https://...) havolalari.)
-
-3. To‘g‘ri yo‘l
+2. To‘g‘ri yo‘l
 (Bosqichma-bosqich aniq harakatlar rejasi: 1-qadam, 2-qadam, 3-qadam — kimga va qaysi rasmiy kanal orqali murojaat qilish.)
-
-📚 Rasmiy manba: [Manba nomi](https://lex.uz) · ${dateDot} holatiga ko‘ra
 
 [SKRIPT]
 (Fuqaro bank xodimi yoki kollektorga telefonda to‘g‘ridan-to‘g‘ri o‘qib berishi uchun birinchi shaxsdan yozilgan 3-4 jumlali xotirjam va qat’iy javob skripti.)
@@ -739,17 +736,43 @@ FORMAT QOIDASI (###, **, *, __, ---, # ISHLATMANG; faqat havolalarda [Manba nomi
     stripMarkdown(grab('SARLAVHA', ['MAQOLA', 'SKRIPT', 'ASOS'])) ||
     (isSuggest ? 'Huquqiy himoya bo‘yicha dolzarb javob' : question.slice(0, 95));
   let article = (grab('MAQOLA', ['SKRIPT', 'ASOS']) || stripMarkdownKeepLinks(rawOutput))
+    // Strip any accidental middle "2. Rasmiy manbalar" block so sources never duplicate
+    .replace(/\n*2\.\s*Rasmiy manbalar[\s\S]*?(?=\n+\s*(?:2|3)\.\s*To[‘'’]g[‘'’]ri yo[‘'’]l)/i, '\n\n')
+    // Renumber "3. To‘g‘ri yo‘l" to "2. To‘g‘ri yo‘l" if model still numbered it 3
+    .replace(/(^|\n)\s*3\.\s*(To[‘'’]g[‘'’]ri yo[‘'’]l)/i, '$12. $2')
+    // Strip any old footer lines before appending one clean authoritative footer
     .replace(/\n*\s*4\.\s*Tekshirilgan vaqt[\s\S]*$/i, '')
+    .replace(/\n*\s*📚\s*Rasmiy manba(?:lar)?[\s\S]*$/i, '')
     .trim();
 
-  const primarySrc = result.sources[0];
-  const footerLinkLabel = primarySrc?.title
-    ? primarySrc.title.replace(/[\[\]]/g, '').trim()
-    : 'Lex.uz / CBU.uz';
-  const footerLinkUrl = primarySrc?.url || 'https://lex.uz';
-  if (!/📚\s*Rasmiy manba:/i.test(article)) {
-    article = `${article}\n\n📚 Rasmiy manba: [${footerLinkLabel}](${footerLinkUrl}) · ${dateDot} holatiga ko‘ra`;
+  const seenUrls = new Set<string>();
+  const footerSources: GroundedSource[] = [];
+  for (const s of result.sources) {
+    const safeUrl = s?.url ? safeHttpUrl(s.url, '') : '';
+    if (safeUrl && !seenUrls.has(safeUrl)) {
+      seenUrls.add(safeUrl);
+      footerSources.push({
+        title: (s.title || safeUrl).replace(/[\[\]]/g, '').trim(),
+        url: safeUrl,
+      });
+    }
   }
+  const DEFAULT_LEGAL_PORTALS: GroundedSource[] = [
+    { title: 'Lex.uz — Qonunchilik bazasi', url: 'https://lex.uz' },
+    { title: 'CBU.uz — Markaziy bank', url: 'https://cbu.uz' },
+    { title: 'Sud.uz — Oliy sud', url: 'https://sud.uz' },
+    { title: 'Raqobat.gov.uz — Iste’molchilar huquqlari', url: 'https://raqobat.gov.uz' },
+    { title: 'Infokredit.uz — KATM', url: 'https://infokredit.uz' },
+  ];
+  for (const portal of DEFAULT_LEGAL_PORTALS) {
+    if (footerSources.length >= 5) break;
+    if (!seenUrls.has(portal.url)) {
+      seenUrls.add(portal.url);
+      footerSources.push(portal);
+    }
+  }
+  const footerLines = footerSources.map((s) => `• [${s.title}](${s.url})`).join('\n');
+  article = `${article}\n\n📚 Rasmiy manbalar (${currentDateRu} holatiga ko‘ra):\n${footerLines}`;
 
   const script =
     stripMarkdown(grab('SKRIPT', ['ASOS'])) ||
@@ -762,9 +785,9 @@ FORMAT QOIDASI (###, **, *, __, ---, # ISHLATMANG; faqat havolalarda [Manba nomi
     article,
     script,
     scriptLegalNote,
-    sources: result.sources,
-    date: `${dateDot} holatiga ko‘ra`,
-    verifiedAt: `${dateDot} holatiga ko‘ra`,
+    sources: footerSources,
+    date: `${currentDateRu} holatiga ko‘ra`,
+    verifiedAt: `${currentDateRu} holatiga ko‘ra`,
     usedFallback: result.usedFallback,
   };
 }
@@ -1131,11 +1154,11 @@ export async function syncBankRatesWithAiClient(
         trySearch: true,
         systemInstruction: `Siz O‘zbekiston tijorat banklarining BARCHA amaldagi chakana kredit mahsulotlari, foiz diapazonlari va rasmiy shartlarini jonli Google qidiruv orqali tekshiruvchi moliyaviy tahlilchisiz.
 
-MANBALAR: Har bir bankning rasmiy sayti (yuqoridagi website) hamda bankxizmatlari.uz, bank.uz, dep.uz va cbu.uz rasmiy portallarini tekshiring.
+MANBALAR: Har bir bankning rasmiy sayti (yuqoridagi website) hamda bankxizmatlari.uz, bank.uz, depozit.uz va cbu.uz rasmiy portallarini tekshiring.
 
 QAT’IY QOIDA:
-1) Faqat 4 ta kategoriya bilan cheklanmang — amalda mavjud BARCHA kredit turlarini qaytaring (${STANDARD_LOAN_TYPES.join(', ')} yoki bank saytidagi boshqa rasmiy kredit turi).
-2) Har bir mahsulot uchun real yillik foiz diapazoni (minRate va maxRate, 4% dan 65% gacha; qat'iy stavkada maxRate = minRate), maksimal summa (mln so‘m), muddat (oy) va eng muhim talabni (eligibility) yozing — masalan: "Rasmiy daromad / ish haqi loyihasi asosida", "Barcha jismoniy shaxslar uchun", "Faqat OTM talabalari uchun".
+1) Faqat bank AMALDA taklif qiladigan HAQIQIY kredit turlarini qaytaring (${STANDARD_LOAN_TYPES.join(', ')}). Raqamli banklar (AVO Bank, TBC Bank, Smart Bank, Hayot Bank, Yangi Bank) bermaydigan ipoteka/avtokredit/yashil/ta'lim kreditlarini UMUMAN qo‘shmang!
+2) Har bir mahsulot uchun real yillik foiz diapazoni (minRate va maxRate, 4% dan 65% gacha; qat'iy stavkada maxRate = minRate), maksimal summa (mln so‘m), muddat (oy), downPaymentMin (0, 15, 20, 25, 30), incomeProofRequired (true/false), marketType ("Birlamchi" | "Ikkilamchi" | "Elektromobil" | "Barchasi"), sourceUrl (https://...), va eng muhim talabni (eligibility) yozing.
 3) Tasdiqlanmagan ma’lumotni to‘qib chiqarmang — topilmagan bankni ro‘yxatdan qoldiring.
 4) Faqat bitta toza JSON obyekt qaytaring (\`\`\`json ... \`\`\` ichida):
 {
@@ -1152,9 +1175,12 @@ QAT’IY QOIDA:
           "maxAmountMln": 100,
           "maxTermMonths": 36,
           "graceMonths": 0,
-          "downPaymentPct": 0,
-          "eligibility": "Rasmiy daromad / ish haqi loyihasi asosida",
-          "sourceNote": "bank-sayti.uz"
+          "downPaymentMin": 0,
+          "incomeProofRequired": false,
+          "marketType": "Barchasi",
+          "eligibility": "Barcha jismoniy shaxslar uchun",
+          "sourceNote": "bank.uz",
+          "sourceUrl": "https://bank.uz"
         }
       ]
     }
@@ -1218,7 +1244,12 @@ QAT’IY QOIDA:
             const maxAmountMln = validateNumberInRange(p.maxAmountMln, 1, 10000) ?? bank.maxAmountMln;
             const maxTermMonths = validateNumberInRange(p.maxTermMonths, 1, 360) ?? bank.maxTermMonths;
             const graceMonths = validateNumberInRange(p.graceMonths, 1, 60) ?? undefined;
-            const downPaymentPct = validateNumberInRange(p.downPaymentPct, 1, 80) ?? undefined;
+            const downPaymentMinRaw = validateNumberInRange(
+              p.downPaymentMin ?? p.downPaymentPct,
+              0,
+              80,
+            );
+            const downPaymentMin = downPaymentMinRaw !== null ? Math.round(downPaymentMinRaw) : 0;
             const rawCat = typeof p.category === 'string' ? p.category : 'Mikroqarz';
             const category = canonicalizeLoanCategory(rawCat);
             const name =
@@ -1229,10 +1260,25 @@ QAT’IY QOIDA:
               typeof p.eligibility === 'string' && p.eligibility.trim().length > 3
                 ? stripMarkdown(p.eligibility).slice(0, 240)
                 : 'Rasmiy daromad yoki bank scoring talablari asosida.';
+            const incomeProofRequired =
+              typeof p.incomeProofRequired === 'boolean'
+                ? p.incomeProofRequired
+                : !/daromad.*(tasdig.?isiz|talab etilmaydi)|scoring|barcha jismoniy/i.test(
+                    eligibility,
+                  );
+            const rawMarket = typeof p.marketType === 'string' ? p.marketType.toLowerCase() : '';
+            const marketType = rawMarket.includes('elektro')
+              ? 'Elektromobil'
+              : rawMarket.includes('birlamchi')
+                ? 'Birlamchi'
+                : rawMarket.includes('ikkilamchi')
+                  ? 'Ikkilamchi'
+                  : 'Barchasi';
             const sourceNote =
               typeof p.sourceNote === 'string' && p.sourceNote.trim()
                 ? stripMarkdown(p.sourceNote).slice(0, 60)
                 : bank.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '');
+            const sourceUrl = safeHttpUrl(p.sourceUrl, bank.website) || bank.website;
 
             validProducts.push({
               id: `${bank.id}-ai-${batchIdx}-${pi}`,
@@ -1243,9 +1289,13 @@ QAT’IY QOIDA:
               maxAmountMln: Math.round(maxAmountMln),
               maxTermMonths: Math.round(maxTermMonths),
               graceMonths: graceMonths !== undefined ? Math.round(graceMonths) : undefined,
-              downPaymentPct: downPaymentPct !== undefined ? Math.round(downPaymentPct) : undefined,
+              downPaymentPct: downPaymentMin > 0 ? downPaymentMin : undefined,
+              downPaymentMin,
+              incomeProofRequired,
+              marketType,
               eligibility,
               sourceNote,
+              sourceUrl,
             });
           }
         }
@@ -1485,5 +1535,87 @@ export async function sendTelegramReminderClient(params: {
     throw new Error(
       `Telegram xabar yuborib bo‘lmadi: ${desc || 'Avval botga /start bosilganini tekshiring.'}`,
     );
+  }
+}
+
+// 7) Instant Telegram alert to Admin when a user submits a new inquiry / problem / suggestion
+export async function sendAdminInquiryAlertClient(params: {
+  type: string;
+  name: string;
+  contact: string;
+  telegramId?: string;
+  bankName?: string;
+  message: string;
+}): Promise<{ sent: boolean }> {
+  const token = getTelegramBotToken();
+  const adminId = getAdminTelegramId();
+  if (!token || !adminId || !/^\d{4,20}$/.test(adminId)) {
+    return { sent: false };
+  }
+
+  const lines = [
+    '📩 Yangi murojaat — KreditRadar',
+    '',
+    `📂 Turkum: ${params.type}`,
+    `👤 Yuboruvchi: ${params.name}`,
+    `📞 Aloqa: ${params.contact}`,
+    `🆔 Telegram ID: ${params.telegramId || 'Aniqlanmadi'}`,
+  ];
+  if (params.bankName && params.bankName.trim()) {
+    lines.push(`🏦 Bank: ${params.bankName.trim()}`);
+  }
+  lines.push('', `💬 Xabar:\n${params.message.trim()}`);
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: adminId,
+        text: lines.join('\n').slice(0, 3900),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
+    return { sent: Boolean(res.ok && data.ok) };
+  } catch {
+    return { sent: false };
+  }
+}
+
+// 8) Trigger server-side self-chaining autonomous background sync (/api/sync-rates?step=0)
+export async function triggerBackgroundDeepSync(): Promise<{
+  started: boolean;
+  mode: 'server' | 'fallback';
+  message: string;
+}> {
+  try {
+    const res = await fetch('/api/sync-rates?step=0', { method: 'POST' });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = (await res.json()) as { ok?: boolean; totalSteps?: number; error?: string };
+      if (data.ok) {
+        return {
+          started: true,
+          mode: 'server',
+          message: `Fon rejimida chuqur yangilash boshlandi (${data.totalSteps || 10} ta toifa). Ilovani yopsangiz ham jarayon davom etadi.`,
+        };
+      }
+      return {
+        started: false,
+        mode: 'fallback',
+        message: data.error || 'Server sinxronizatsiya sozlanmagan — brauzer orqali davom ettiriladi.',
+      };
+    }
+    return {
+      started: false,
+      mode: 'fallback',
+      message: 'Server /api/sync-rates mavjud emas — brauzer orqali yangilanmoqda.',
+    };
+  } catch {
+    return {
+      started: false,
+      mode: 'fallback',
+      message: 'Serverga ulanib bo‘lmadi — brauzer orqali yangilanmoqda.',
+    };
   }
 }

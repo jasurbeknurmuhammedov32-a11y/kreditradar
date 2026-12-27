@@ -7,9 +7,11 @@ import {
   type AdBanner,
   type AppealItem,
   type AppSettings,
+  type BackgroundSyncStatus,
   type BankOffer,
   type CollectorScript,
   type CoverTemplateId,
+  type LoanMarketType,
   type LoanProduct,
   type LoanType,
   type PublicAppState,
@@ -37,6 +39,7 @@ export function isSupabaseConfigured(): boolean {
 
 const STATE_STORAGE_KEY = 'kreditradar_state_v1';
 const KEYS_STORAGE_KEY = 'kreditradar_client_keys_v1';
+const BANKS_SCHEMA_VERSION = 3;
 
 const DEFAULT_PIN_SALT = 'kreditradar-pin-v1';
 const DEFAULT_PIN_SHA256 = '2560be23d764e3c4abf014be2b1f50af1fee5cc805dab45a15cfaeb6df313b96';
@@ -190,6 +193,42 @@ export function isEducationalCategory(cat: string): boolean {
   return lower.includes("ta'lim") || lower.includes('talim');
 }
 
+export function getProductDownPaymentMin(product: LoanProduct): number {
+  if (typeof product.downPaymentMin === 'number' && Number.isFinite(product.downPaymentMin)) {
+    return Math.max(0, Math.round(product.downPaymentMin));
+  }
+  if (typeof product.downPaymentPct === 'number' && Number.isFinite(product.downPaymentPct)) {
+    return Math.max(0, Math.round(product.downPaymentPct));
+  }
+  return 0;
+}
+
+export function getProductIncomeProofRequired(product: LoanProduct): boolean {
+  if (typeof product.incomeProofRequired === 'boolean') {
+    return product.incomeProofRequired;
+  }
+  const lower = (product.eligibility || '').toLowerCase();
+  if (
+    lower.includes("daromad tasdig'isiz") ||
+    lower.includes('daromad tasdig‘isiz') ||
+    lower.includes('barcha jismoniy') ||
+    lower.includes('scoring') ||
+    lower.includes('faceid')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function getProductMarketType(product: LoanProduct): LoanMarketType {
+  if (product.marketType) return product.marketType;
+  const combined = `${product.category} ${product.name}`.toLowerCase();
+  if (combined.includes('elektro')) return 'Elektromobil';
+  if (combined.includes('birlamchi') || combined.includes('yangi / avtosalon')) return 'Birlamchi';
+  if (combined.includes('ikkilamchi')) return 'Ikkilamchi';
+  return 'Barchasi';
+}
+
 export function getBankProducts(bank: BankOffer): LoanProduct[] {
   if (Array.isArray(bank.products) && bank.products.length > 0) {
     return bank.products;
@@ -206,9 +245,13 @@ export function getBankProducts(bank: BankOffer): LoanProduct[] {
       maxAmountMln: bank.maxAmountMln,
       maxTermMonths: bank.maxTermMonths,
       graceMonths: bank.graceMonths > 0 ? bank.graceMonths : undefined,
+      downPaymentMin: 0,
+      incomeProofRequired: true,
+      marketType: 'Barchasi',
       eligibility: isEdu
         ? 'Faqat OTM talabalari uchun (imtiyozli davlat dasturi).'
         : 'Rasmiy daromad yoki bank scoring talablari asosida.',
+      sourceUrl: bank.website,
     };
   });
   return fallback;
@@ -433,18 +476,24 @@ export function loadClientState(): ClientStoredState {
     const rawCbu = (rawSettings.cbuIndicators ?? {}) as Record<string, unknown>;
 
     const seedById = new Map(INITIAL_BANKS.map((b) => [b.id, b]));
+    const isCurrentBankSchema = raw.banksSchemaVersion === BANKS_SCHEMA_VERSION;
     const banks =
       Array.isArray(raw.banks) && raw.banks.length > 0
         ? (raw.banks as BankOffer[]).map((b) => {
             const seed = seedById.get(b.id);
+            // If upgrading from older cache that had synthetic backfills, keep only AI-verified banks;
+            // unverified banks refresh cleanly from the real-only INITIAL_BANKS seed.
+            if (!isCurrentBankSchema && !b.verifiedAt && seed) {
+              return structuredClone(seed);
+            }
             const hasProducts = Array.isArray(b.products) && b.products.length > 0;
-            const mergedProducts = hasProducts ? b.products! : seed?.products;
+            const realProducts = hasProducts ? b.products! : seed?.products;
             const normalized: BankOffer = {
               ...b,
               extraCostsWarning: NEUTRAL_EXTRA_COSTS_WARNING,
             };
-            if (mergedProducts && mergedProducts.length > 0) {
-              return deriveBankFromProducts(normalized, mergedProducts);
+            if (realProducts && realProducts.length > 0) {
+              return deriveBankFromProducts(normalized, realProducts);
             }
             return {
               ...normalized,
@@ -543,7 +592,10 @@ export function loadClientState(): ClientStoredState {
 
 export function saveClientState(next: ClientStoredState): void {
   try {
-    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(
+      STATE_STORAGE_KEY,
+      JSON.stringify({ ...next, banksSchemaVersion: BANKS_SCHEMA_VERSION }),
+    );
   } catch {
     // Keep app functional even if localStorage quota is reached
   }
@@ -783,6 +835,16 @@ export function upsertBankLocally(
               typeof p.downPaymentPct === 'number' && p.downPaymentPct > 0
                 ? p.downPaymentPct
                 : undefined,
+            downPaymentMin:
+              typeof p.downPaymentMin === 'number' && p.downPaymentMin >= 0
+                ? Math.round(p.downPaymentMin)
+                : typeof p.downPaymentPct === 'number' && p.downPaymentPct > 0
+                  ? Math.round(p.downPaymentPct)
+                  : 0,
+            incomeProofRequired:
+              typeof p.incomeProofRequired === 'boolean' ? p.incomeProofRequired : undefined,
+            marketType: p.marketType || 'Barchasi',
+            sourceUrl: p.sourceUrl ? safeHttpUrl(p.sourceUrl, '') || undefined : undefined,
             eligibility:
               p.eligibility.trim().slice(0, 220) ||
               'Rasmiy daromad yoki bank scoring talablari asosida.',
@@ -1111,6 +1173,96 @@ export async function syncBanksToSupabaseIfConfigured(banks: BankOffer[]): Promi
   } catch {
     // Non-blocking if banks table is not present in Supabase
   }
+}
+
+export async function fetchBanksFromSupabase(): Promise<{
+  state: PublicAppState;
+  fromSupabase: boolean;
+}> {
+  const store = loadClientState();
+  if (!supabase) return { state: buildPublicState(store), fromSupabase: false };
+  try {
+    const { data, error } = await supabase
+      .from('banks')
+      .select('id, name, rates, products, min_rate, updated_at, verified_at');
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return { state: buildPublicState(store), fromSupabase: false };
+    }
+    const byId = new Map(
+      (data as Array<{
+        id: string;
+        name?: string;
+        rates?: Partial<Record<LoanType, number>>;
+        products?: LoanProduct[];
+        min_rate?: number;
+        updated_at?: string;
+        verified_at?: string | null;
+      }>).map((r) => [r.id, r]),
+    );
+    let updated = false;
+    store.banks = store.banks.map((bank) => {
+      const remote = byId.get(bank.id);
+      if (!remote || !Array.isArray(remote.products) || remote.products.length === 0) return bank;
+      updated = true;
+      const base: BankOffer = {
+        ...bank,
+        name: remote.name || bank.name,
+        updatedAt: remote.updated_at || bank.updatedAt,
+        verifiedAt: remote.verified_at || bank.verifiedAt,
+      };
+      return deriveBankFromProducts(base, remote.products);
+    });
+    if (updated) saveClientState(store);
+    return { state: buildPublicState(store), fromSupabase: updated };
+  } catch {
+    return { state: buildPublicState(store), fromSupabase: false };
+  }
+}
+
+export async function fetchSyncStatusFromSupabase(): Promise<BackgroundSyncStatus | null> {
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from('sync_status')
+      .select('*')
+      .eq('id', 'global')
+      .maybeSingle();
+    if (error || !data) return null;
+    const row = data as {
+      id?: string;
+      status?: BackgroundSyncStatus['status'];
+      current_step?: number;
+      total_steps?: number;
+      current_category?: string | null;
+      updated_banks_count?: number;
+      updated_tariffs_count?: number;
+      started_at?: string | null;
+      updated_at?: string | null;
+      completed_at?: string | null;
+      message?: string;
+      sources?: Array<{ url: string; title?: string }>;
+    };
+    return {
+      id: row.id || 'global',
+      status: row.status || 'idle',
+      currentStep: Number(row.current_step) || 0,
+      totalSteps: Number(row.total_steps) || 10,
+      currentCategory: row.current_category ?? null,
+      updatedBanksCount: Number(row.updated_banks_count) || 0,
+      updatedTariffsCount: Number(row.updated_tariffs_count) || 0,
+      startedAt: row.started_at ?? null,
+      updatedAt: row.updated_at ?? null,
+      completedAt: row.completed_at ?? null,
+      message: row.message || '',
+      sources: Array.isArray(row.sources) ? row.sources : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getAdminTelegramId(): string {
+  return ((import.meta.env.VITE_ADMIN_TELEGRAM_ID as string | undefined) || '').replace(/[^\d]/g, '');
 }
 
 export function addVideoLessonLocally(input: {

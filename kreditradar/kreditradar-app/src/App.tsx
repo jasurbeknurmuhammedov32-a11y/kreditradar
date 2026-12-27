@@ -18,6 +18,7 @@ import { SosTab } from './components/SosTab.tsx';
 import { type LoanType, type NavTab, type PublicAppState } from './types.ts';
 import { syncOfficialDataClient } from './utils/clientAi.ts';
 import {
+  fetchBanksFromSupabase,
   fetchVideoLessonsFromSupabase,
   getPublicStateFromStorage,
   recordCalculationLocally,
@@ -59,15 +60,19 @@ export function getTelegramWebAppUser(): TelegramWebAppUser | null {
     }
   }
 
-  // Fallback: parse user JSON from initData or URL hash tgWebAppData if initDataUnsafe is empty
+  // Fallback: parse user JSON from initData or URL hash/query tgWebAppData (mobile & Desktop)
   try {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const searchParams = new URLSearchParams(window.location.search);
     const rawData =
       tg?.initData ||
-      new URLSearchParams(window.location.hash.replace(/^#/, '')).get('tgWebAppData') ||
-      new URLSearchParams(window.location.search).get('tgWebAppData') ||
+      hashParams.get('tgWebAppData') ||
+      searchParams.get('tgWebAppData') ||
       '';
     if (!rawData) return null;
-    const userJson = new URLSearchParams(rawData).get('user');
+    const decodedData = rawData.includes('%') ? decodeURIComponent(rawData) : rawData;
+    const userJson =
+      new URLSearchParams(rawData).get('user') || new URLSearchParams(decodedData).get('user');
     if (!userJson) return null;
     const parsed = JSON.parse(userJson) as { id?: number | string; first_name?: string };
     const cleanId = parsed?.id !== undefined ? String(parsed.id).replace(/[^\d]/g, '') : '';
@@ -75,6 +80,10 @@ export function getTelegramWebAppUser(): TelegramWebAppUser | null {
   } catch {
     return null;
   }
+}
+
+export function getTelegramUserId(): string | null {
+  return getTelegramWebAppUser()?.id ?? null;
 }
 
 export default function App() {
@@ -85,7 +94,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('banklar');
   const [showDisclaimer, setShowDisclaimer] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem('kr_disclaimer_seen') !== '1';
+      return localStorage.getItem('kreditradar_disclaimer_seen') !== 'true';
     } catch {
       return true;
     }
@@ -119,24 +128,47 @@ export default function App() {
     setAppState(getPublicStateFromStorage());
   }, []);
 
-  // Initialize Telegram WebApp SDK on mount and extract user ID
+  // Initialize Telegram WebApp SDK on mount and retry briefly for mobile/Desktop detection
   useEffect(() => {
-    const tg = (window as TelegramWindow).Telegram?.WebApp;
-    try {
-      tg?.ready?.();
-      tg?.expand?.();
-    } catch {
-      // Ignore outside Telegram environment
-    }
-    const detected = getTelegramWebAppUser();
-    if (detected) {
-      setTelegramUser(detected);
-    }
+    const detectAndStore = () => {
+      const tg = (window as TelegramWindow).Telegram?.WebApp;
+      try {
+        tg?.ready?.();
+        tg?.expand?.();
+      } catch {
+        // Ignore outside Telegram environment
+      }
+      const detected = getTelegramWebAppUser();
+      if (detected) {
+        setTelegramUser((prev) => (prev?.id === detected.id ? prev : detected));
+        return true;
+      }
+      return false;
+    };
+
+    if (detectAndStore()) return;
+    const timers = [100, 300, 750].map((delay) =>
+      setTimeout(() => {
+        detectAndStore();
+      }, delay),
+    );
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+    };
   }, []);
 
-  // Fetch video lessons from Supabase public.video_lessons on load
+  // Fetch video lessons and synced bank tariffs from Supabase on load
   useEffect(() => {
     fetchVideoLessonsFromSupabase()
+      .then((res) => {
+        if (res.fromSupabase) {
+          setAppState(res.state);
+        }
+      })
+      .catch(() => {
+        // Keep local cache silently
+      });
+    fetchBanksFromSupabase()
       .then((res) => {
         if (res.fromSupabase) {
           setAppState(res.state);
@@ -175,7 +207,7 @@ export default function App() {
   const handleAcceptDisclaimer = () => {
     setShowDisclaimer(false);
     try {
-      sessionStorage.setItem('kr_disclaimer_seen', '1');
+      localStorage.setItem('kreditradar_disclaimer_seen', 'true');
     } catch {
       // Ignore
     }

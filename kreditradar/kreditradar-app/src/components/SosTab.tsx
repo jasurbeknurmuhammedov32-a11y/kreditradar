@@ -13,6 +13,7 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { getTelegramWebAppUser, type TelegramWebAppUser } from '../App.tsx';
 import { COLLECTOR_SCRIPTS, SOS_CONTACTS } from '../data/protection.ts';
 import type { CollectorScript } from '../types.ts';
+import { sendAdminInquiryAlertClient } from '../utils/clientAi.ts';
 import { addAppealLocally } from '../utils/clientStore.ts';
 import { openExternalLink } from './VideoCover.tsx';
 
@@ -70,6 +71,14 @@ export function SosTab({
         setFormStatus({ kind: 'error', text: result.error || 'Yuborishda xatolik yuz berdi.' });
         return;
       }
+      void sendAdminInquiryAlertClient({
+        type: appealType,
+        name,
+        contact,
+        telegramId: resolvedTgUser?.id,
+        bankName: appealType === 'Kredit muammosi' ? bankName : '',
+        message,
+      });
       setName('');
       setContact('');
       setBankName('');

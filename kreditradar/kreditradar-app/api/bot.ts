@@ -72,12 +72,15 @@ export default async function handler(req: WebhookRequest, res: WebhookResponse)
   const chatId = message?.chat?.id;
   const text = (message?.text ?? '').trim();
 
-  if (!chatId || !/^\/start(@[A-Za-z0-9_]+)?(\s|$)/i.test(text)) {
+  if (!chatId) {
     res.status(200).json({ ok: true });
     return;
   }
 
-  const payload = text.replace(/^\/start(@[A-Za-z0-9_]+)?\s*/i, '').trim().toLowerCase();
+  const isStart = /^\/start(@[A-Za-z0-9_]+)?(\s|$)/i.test(text);
+  const payload = isStart
+    ? text.replace(/^\/start(@[A-Za-z0-9_]+)?\s*/i, '').trim().toLowerCase()
+    : '';
   const isReminders = payload.startsWith('reminders');
   const firstName = message?.from?.first_name?.trim();
   const greeting = firstName ? `Assalomu alaykum, ${firstName}!` : 'Assalomu alaykum!';

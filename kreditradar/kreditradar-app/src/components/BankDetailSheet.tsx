@@ -16,6 +16,9 @@ import {
   canonicalizeLoanCategory,
   getBankProducts,
   getDisplayRateForBank,
+  getProductDownPaymentMin,
+  getProductIncomeProofRequired,
+  getProductMarketType,
 } from '../utils/clientStore.ts';
 import { formatPercent } from '../utils/finance.ts';
 import { openExternalLink } from './VideoCover.tsx';
@@ -173,7 +176,10 @@ export function BankDetailSheet({
               {products.map((product) => {
                 const isHighlighted =
                   targetCat !== null && canonicalizeLoanCategory(product.category) === targetCat;
-                const isPublicForAll = /barcha jismoniy/i.test(product.eligibility);
+                const dpMin = getProductDownPaymentMin(product);
+                const incomeReq = getProductIncomeProofRequired(product);
+                const marketType = getProductMarketType(product);
+                const isPublicForAll = !incomeReq || /barcha jismoniy/i.test(product.eligibility);
 
                 return (
                   <div
@@ -191,6 +197,11 @@ export function BankDetailSheet({
                           <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
                             {product.category}
                           </span>
+                          {marketType !== 'Barchasi' && (
+                            <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-[#1E3A8A]">
+                              {marketType}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
                           <span className="font-semibold text-[#0F172A]">
@@ -198,12 +209,12 @@ export function BankDetailSheet({
                           </span>
                           <span>·</span>
                           <span>{product.maxTermMonths} oygacha</span>
-                          {typeof product.downPaymentPct === 'number' && product.downPaymentPct > 0 && (
-                            <>
-                              <span>·</span>
-                              <span>Boshlang‘ich: {product.downPaymentPct}%</span>
-                            </>
-                          )}
+                          <span>·</span>
+                          <span>Boshlang‘ich: {dpMin}%</span>
+                          <span>·</span>
+                          <span className={incomeReq ? 'text-slate-600' : 'font-medium text-emerald-700'}>
+                            {incomeReq ? 'Rasmiy daromad bilan' : 'Daromad tasdig‘isiz'}
+                          </span>
                           {typeof product.graceMonths === 'number' && product.graceMonths > 0 && (
                             <>
                               <span>·</span>
@@ -244,9 +255,19 @@ export function BankDetailSheet({
                         <span className="font-semibold">Shart: </span>
                         {product.eligibility}
                         {product.sourceNote && (
-                          <span className="ml-1.5 text-[11px] text-slate-400">
-                            ({product.sourceNote})
-                          </span>
+                          product.sourceUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => openExternalLink(product.sourceUrl!)}
+                              className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-[#1E3A8A] hover:underline"
+                            >
+                              <span>({product.sourceNote})</span>
+                            </button>
+                          ) : (
+                            <span className="ml-1.5 text-[11px] text-slate-400">
+                              ({product.sourceNote})
+                            </span>
+                          )
                         )}
                       </span>
                     </div>
