@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
-import { getTelegramWebAppUser, type TelegramWebAppUser } from '../App.tsx';
+import { getTelegramUserId, getTelegramWebAppUser, type TelegramWebAppUser } from '../App.tsx';
 import { COLLECTOR_SCRIPTS, SOS_CONTACTS } from '../data/protection.ts';
 import type { CollectorScript } from '../types.ts';
 import { sendAdminInquiryAlertClient } from '../utils/clientAi.ts';
@@ -59,11 +59,12 @@ export function SosTab({
     setSubmitting(true);
     try {
       const resolvedTgUser = telegramUser ?? getTelegramWebAppUser();
+      const resolvedTgId = resolvedTgUser?.id || getTelegramUserId() || undefined;
       const result = addAppealLocally({
         type: appealType,
         name,
         contact,
-        telegramId: resolvedTgUser?.id,
+        telegramId: resolvedTgId,
         bankName: appealType === 'Kredit muammosi' ? bankName : '',
         message,
       });
@@ -75,7 +76,7 @@ export function SosTab({
         type: appealType,
         name,
         contact,
-        telegramId: resolvedTgUser?.id,
+        telegramId: resolvedTgId,
         bankName: appealType === 'Kredit muammosi' ? bankName : '',
         message,
       });

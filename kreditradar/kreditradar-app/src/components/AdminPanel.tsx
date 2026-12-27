@@ -1272,9 +1272,13 @@ export function AdminPanel({
                                 >
                                   {isReplied ? 'Javob berildi' : 'Yangi'}
                                 </span>
-                                {a.telegramId && (
+                                {a.telegramId ? (
                                   <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
                                     TG: {a.telegramId}
+                                  </span>
+                                ) : (
+                                  <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800 ring-1 ring-amber-200/80">
+                                    Telegram ID aniqlanmadi (Direct link orqali kirilgan)
                                   </span>
                                 )}
                               </div>
@@ -1316,17 +1320,25 @@ export function AdminPanel({
                             <div className="space-y-2.5 rounded-xl bg-[#EEF2F6] p-3.5">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={replyTgId}
-                                    onChange={(e) => setReplyTgId(e.target.value)}
-                                    placeholder="Foydalanuvchi Telegram ID"
-                                    className="h-10 w-52 rounded-xl bg-white px-3 font-mono text-xs text-[#0F172A] outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                                  />
-                                  <p className="text-[11px] text-slate-500">
-                                    Bot orqali foydalanuvchi chatiga yuboriladi.
-                                  </p>
+                                  {a.telegramId || replyTgId ? (
+                                    <>
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        value={replyTgId}
+                                        onChange={(e) => setReplyTgId(e.target.value)}
+                                        placeholder="Foydalanuvchi Telegram ID"
+                                        className="h-10 w-52 rounded-xl bg-white px-3 font-mono text-xs text-[#0F172A] outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                                      />
+                                      <p className="text-[11px] text-slate-500">
+                                        Bot orqali foydalanuvchi chatiga yuboriladi.
+                                      </p>
+                                    </>
+                                  ) : (
+                                    <span className="inline-flex h-9 items-center rounded-xl bg-amber-50 px-3 text-xs font-medium text-amber-800 ring-1 ring-amber-200/80">
+                                      Telegram ID aniqlanmadi (Direct link orqali kirilgan)
+                                    </span>
+                                  )}
                                 </div>
                                 <button
                                   type="button"
