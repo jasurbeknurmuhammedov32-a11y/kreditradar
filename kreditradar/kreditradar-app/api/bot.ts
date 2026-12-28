@@ -24,6 +24,17 @@ interface TelegramUpdate {
 const APP_URL = 'https://kreditradar-sooty.vercel.app';
 const LOGO_URL = `${APP_URL}/assets/aistudio/image_52383250_460af1af.jpg`;
 
+const INLINE_LAUNCH_KEYBOARD = {
+  inline_keyboard: [
+    [
+      {
+        text: '📱 ILOVANI OCHISH',
+        web_app: { url: APP_URL },
+      },
+    ],
+  ],
+};
+
 const PERSISTENT_KEYBOARD = {
   keyboard: [
     [
@@ -99,7 +110,7 @@ export default async function handler(req: WebhookRequest, res: WebhookResponse)
         chat_id: chatId,
         photo: LOGO_URL,
         caption,
-        reply_markup: PERSISTENT_KEYBOARD,
+        reply_markup: INLINE_LAUNCH_KEYBOARD,
       }),
     });
 
@@ -111,10 +122,23 @@ export default async function handler(req: WebhookRequest, res: WebhookResponse)
         body: JSON.stringify({
           chat_id: chatId,
           text: caption,
-          reply_markup: PERSISTENT_KEYBOARD,
+          reply_markup: INLINE_LAUNCH_KEYBOARD,
         }),
       });
     }
+
+    // Telegram allows one reply_markup per message, so attach the persistent bottom keyboard separately.
+    await fetch(`${apiBase}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: '⚡ Tezkor kirish tugmasi pastda saqlandi.',
+        reply_markup: PERSISTENT_KEYBOARD,
+      }),
+    }).catch(() => {
+      // Non-fatal if keyboard follow-up fails
+    });
   } catch {
     await fetch(`${apiBase}/sendMessage`, {
       method: 'POST',
@@ -122,7 +146,7 @@ export default async function handler(req: WebhookRequest, res: WebhookResponse)
       body: JSON.stringify({
         chat_id: chatId,
         text: caption,
-        reply_markup: PERSISTENT_KEYBOARD,
+        reply_markup: INLINE_LAUNCH_KEYBOARD,
       }),
     }).catch(() => {
       // Acknowledge webhook to avoid retry loops
