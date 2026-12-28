@@ -16,6 +16,47 @@ export type IllustrationId =
  * Strips all Markdown syntax (###, **, *, __, ---, backticks, blockquotes)
  * so AI outputs render as 100% clean plain text ready for Telegram and Himoya.
  */
+/**
+ * Fixes common Uzbek Latin spelling mistakes so posters and Telegram posts stay error-free.
+ */
+export function fixUzbekOrthography(raw: string): string {
+  if (!raw) return '';
+  const matchCase = (source: string, replacement: string): string => {
+    if (source === source.toUpperCase() && source.length > 1) return replacement.toUpperCase();
+    if (source[0] && source[0] === source[0].toUpperCase()) {
+      return replacement[0].toUpperCase() + replacement.slice(1);
+    }
+    return replacement;
+  };
+
+  const rules: Array<[RegExp, string]> = [
+    [/\bqillish(ni|ga|da|dan|i|ingiz)?\b/gi, 'qilish'],
+    [/\bmollyaviy\b/gi, 'moliyaviy'],
+    [/\bmolliaviy\b/gi, 'moliyaviy'],
+    [/\bmoliaviy\b/gi, 'moliyaviy'],
+    [/\bto['‘’`]?lasnga\b/gi, 'to‘lashga'],
+    [/\bto['‘’`]?lasn\b/gi, 'to‘lash'],
+    [/\bfribgar(lar|lik|lardan|larga|ni|ning|ga|da)?\b/gi, 'firibgar'],
+    [/\bkredid(lar|ni|ga|da|dan|ning|i)?\b/gi, 'kredit'],
+    [/\bbanq(lar|ni|ga|da|dan|ning|i)?\b/gi, 'bank'],
+    [/\btalim\b/gi, 'ta’lim'],
+    [/\bmaslaxat(lar|i)?\b/gi, 'maslahat'],
+    [/\bshartnoma\s+shartoma\b/gi, 'shartnoma'],
+    [/\bxavfsizlig\b/gi, 'xavfsizlik'],
+    [/\bqonuniy\s+qonuniy\b/gi, 'qonuniy'],
+    [/\bfoizsız\b/gi, 'foizsiz'],
+  ];
+
+  let out = raw;
+  for (const [pattern, base] of rules) {
+    out = out.replace(pattern, (matched, suffix?: string) => {
+      const full = typeof suffix === 'string' && suffix ? `${base}${suffix}` : base;
+      return matchCase(matched, full);
+    });
+  }
+  return out;
+}
+
 export function stripMarkdown(raw: string): string {
   if (!raw) return '';
   return raw
@@ -249,7 +290,7 @@ const THEMES: Record<InfographicThemeId, ThemePalette> = {
     sourceText: '#FED7AA',
     taglineText: '#FDBA74',
     lineColor: 'rgba(254, 215, 170, 0.08)',
-    label: 'OGOHLANTIRISH',
+    label: 'MOLIYAVIY XAVFSIZLIK',
   },
   emerald: {
     id: 'emerald',
@@ -271,7 +312,7 @@ const THEMES: Record<InfographicThemeId, ThemePalette> = {
     sourceText: '#D1FAE5',
     taglineText: '#6EE7B7',
     lineColor: 'rgba(167, 243, 208, 0.08)',
-    label: 'FOYDALI TAVSIYA',
+    label: 'KREDIT MASLAHATI',
   },
   navy: {
     id: 'navy',
@@ -293,7 +334,7 @@ const THEMES: Record<InfographicThemeId, ThemePalette> = {
     sourceText: '#CBD5E1',
     taglineText: '#93C5FD',
     lineColor: 'rgba(255, 255, 255, 0.07)',
-    label: 'HUQUQIY TAHLIL',
+    label: 'HUQUQIY HIMOYA',
   },
   amber: {
     id: 'amber',
@@ -337,7 +378,7 @@ const THEMES: Record<InfographicThemeId, ThemePalette> = {
     sourceText: '#E9D5FF',
     taglineText: '#C4B5FD',
     lineColor: 'rgba(233, 213, 255, 0.08)',
-    label: 'TAHLIL VA FAKT',
+    label: 'MOLIYAVIY TAHLIL',
   },
 };
 
@@ -884,10 +925,10 @@ export async function generateBrandInfographicDetailed(
   ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(opts.channelUsername || '@kredit_radar', 148, 106);
 
-  // Top-right badge pill
+  // Top-right editorial badge (clean single label, no internal style tags)
   ctx.font = '700 16px "Plus Jakarta Sans", sans-serif';
-  const badgeText = `${theme.label} · ${opts.badgeLabel.toUpperCase()}`;
-  const badgeW = Math.min(440, ctx.measureText(badgeText).width + 44);
+  const badgeText = theme.label;
+  const badgeW = Math.min(360, ctx.measureText(badgeText).width + 44);
   drawRoundedRect(ctx, width - 64 - badgeW, 58, badgeW, 44, 22);
   ctx.fillStyle = theme.badgeBg;
   ctx.fill();
@@ -899,7 +940,7 @@ export async function generateBrandInfographicDetailed(
   ctx.textAlign = 'center';
   ctx.fillText(truncateToWidth(ctx, badgeText, badgeW - 24), width - 64 - badgeW / 2, 86);
 
-  const cleanTitle = stripMarkdown(opts.headline).trim();
+  const cleanTitle = fixUzbekOrthography(stripMarkdown(opts.headline)).trim();
 
   if (mode === 'visual') {
     if (layout === 'editorial') {
@@ -1108,7 +1149,7 @@ export async function generateBrandInfographicDetailed(
     }
 
     // 1-2 line summary lead (auto-fit font size, never cut off with ...)
-    const leadSource = stripMarkdown(opts.summaryText || opts.bodyText);
+    const leadSource = fixUzbekOrthography(stripMarkdown(opts.summaryText || opts.bodyText));
     const maxLeadLines = fittedTitle.lines.length >= 2 ? 2 : 3;
     const fittedLead = fitWrappedText(
       ctx,
@@ -1136,7 +1177,7 @@ export async function generateBrandInfographicDetailed(
     ctx.fill();
 
     // 3 Styled key points (01, 02, 03) with taller boxes + auto-fit up to 3 lines (ZERO ... truncation!)
-    const keyPoints = deriveKeyPoints(opts.headline, opts.bodyText, opts.points);
+    const keyPoints = deriveKeyPoints(opts.headline, opts.bodyText, opts.points).map(fixUzbekOrthography);
     const rowStartY = 352;
     const rowH = 104;
     const rowGap = 12;
@@ -1189,9 +1230,11 @@ export async function generateBrandInfographicDetailed(
   ctx.fillStyle = theme.sourceText;
   ctx.textAlign = 'left';
   const rawSource = opts.sourceLabel?.trim();
-  const footerSource = rawSource
-    ? `${rawSource.startsWith('Manba') ? rawSource : `Manba: ${rawSource}`} · ${opts.sourceDate}`
-    : `Manba: Lex.uz · CBU.uz · ${opts.sourceDate}`;
+  const footerSource = fixUzbekOrthography(
+    rawSource
+      ? `${rawSource.startsWith('Manba') ? rawSource : `Manba: ${rawSource}`} · ${opts.sourceDate}`
+      : `Manba: Lex.uz · CBU.uz · ${opts.sourceDate}`,
+  );
   let footerFontSize = 18;
   ctx.font = `500 ${footerFontSize}px "Plus Jakarta Sans", sans-serif`;
   while (footerFontSize > 12 && ctx.measureText(footerSource).width > width - 380) {
