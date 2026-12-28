@@ -65,6 +65,70 @@ interface SyncStatusRow {
 
 const SELF_BASE_URL = 'https://kreditradar-sooty.vercel.app';
 const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const GEMINI_RETRY_DELAYS_MS = [2000, 4000, 8000];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableStatus(status: number, bodyText: string): boolean {
+  if (status === 503 || status === 429) return true;
+  const lower = bodyText.toLowerCase();
+  return (
+    lower.includes('unavailable') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded')
+  );
+}
+
+async function fetchGeminiWithRetryAndFallback(
+  apiKey: string,
+  payload: Record<string, unknown>,
+  primaryMaxRetries = 3,
+  fallbackMaxRetries = 1,
+): Promise<{ ok: boolean; status: number; bodyText: string }> {
+  const models = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS];
+  let lastResult = { ok: false, status: 503, bodyText: '' };
+
+  for (let i = 0; i < models.length; i += 1) {
+    const model = models[i];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const maxRetries = i === 0 ? primaryMaxRetries : fallbackMaxRetries;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const bodyText = await res.text().catch(() => '');
+      lastResult = { ok: res.ok, status: res.status, bodyText };
+
+      if (res.ok) return lastResult;
+      if (res.status === 401 || res.status === 403 || bodyText.includes('API_KEY_INVALID')) {
+        return lastResult;
+      }
+
+      if (!isRetryableStatus(res.status, bodyText)) {
+        break;
+      }
+
+      if (attempt < maxRetries) {
+        const delayMs = GEMINI_RETRY_DELAYS_MS[attempt] ?? GEMINI_RETRY_DELAYS_MS[GEMINI_RETRY_DELAYS_MS.length - 1];
+        await sleep(delayMs);
+      }
+    }
+
+    // Fall through to next fallback model on 503/429/404
+    if (!isRetryableStatus(lastResult.status, lastResult.bodyText) && lastResult.status !== 404) {
+      return lastResult;
+    }
+  }
+
+  return lastResult;
+}
 
 const BASE_SYNC_CATEGORIES = [
   'Avtokredit',
@@ -287,7 +351,6 @@ async function callGeminiCategorySearch(
   text: string;
   sources: Array<{ url: string; title?: string }>;
 }> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const systemInstruction = `Siz O‘zbekiston bank kredit bozorining rasmiy tahlilchisisiz.
 Vazifa: FAQAT "${category}" kredit turi bo‘yicha quyidagi O‘zbekiston banklarining HAQIQIY, amaldagi chakana tariflarini Google Search orqali chuqur tekshiring.
 
@@ -350,35 +413,31 @@ QAT’IY QOIDA:
     generationConfig: { temperature: 0.1 },
   };
 
-  let res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(bodyWithSearch),
-  });
+  let result = await fetchGeminiWithRetryAndFallback(apiKey, bodyWithSearch);
 
-  if (res.status === 429 || res.status === 400) {
-    // Fallback retry without search tool if grounding quota is temporarily exhausted
+  if (!result.ok && (result.status === 429 || result.status === 400 || result.status === 503)) {
+    // Fallback retry without search tool (lean retries to stay safely within 60s maxDuration)
     const { tools: _ignored, ...bodyNoSearch } = bodyWithSearch;
-    res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bodyNoSearch),
-    });
+    result = await fetchGeminiWithRetryAndFallback(apiKey, bodyNoSearch, 1, 0);
   }
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini API ${res.status}: ${errText.slice(0, 180)}`);
+  if (!result.ok) {
+    throw new Error(`Gemini API ${result.status}: ${result.bodyText.slice(0, 180)}`);
   }
 
-  const data = (await res.json()) as {
+  let data: {
     candidates?: Array<{
       content?: { parts?: Array<{ text?: string }> };
       groundingMetadata?: {
         groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
       };
     }>;
-  };
+  } = {};
+  try {
+    data = JSON.parse(result.bodyText) as typeof data;
+  } catch {
+    data = {};
+  }
 
   const cand = data.candidates?.[0];
   const text = (cand?.content?.parts || []).map((p) => p.text || '').join('\n').trim();
