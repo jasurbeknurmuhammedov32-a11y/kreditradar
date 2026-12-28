@@ -762,6 +762,7 @@ export function AdminPanel({
         text: stripMarkdown(text),
         imageDataUrl,
         buttonLabel: '🧭 KreditRadar ilovasini ochish',
+        buttonUrl: 'https://t.me/kredit_radar_bot?startapp=home',
       });
       onToast(`Muvaffaqiyatli ${data.channel} kanaliga yuborildi!`);
     } catch (err) {
