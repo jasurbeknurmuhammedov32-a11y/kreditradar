@@ -128,7 +128,12 @@ export function getTelegramWebAppUser(): TelegramWebAppUser | null {
 }
 
 export function getTelegramUserId(): string | null {
-  return getTelegramWebAppUser()?.id ?? readCachedTelegramUserId();
+  const user = getTelegramWebAppUser();
+  if (user?.id) {
+    cacheTelegramUserId(user.id);
+    return user.id;
+  }
+  return readCachedTelegramUserId();
 }
 
 export default function App() {
@@ -185,8 +190,11 @@ export default function App() {
       }
       const detected = getTelegramWebAppUser();
       if (detected) {
-        setTelegramUser((prev) => (prev?.id === detected.id ? prev : detected));
-        return true;
+        cacheTelegramUserId(detected.id);
+        setTelegramUser((prev) =>
+          prev?.id === detected.id && prev?.firstName === detected.firstName ? prev : detected,
+        );
+        return Boolean(detected.firstName);
       }
       return false;
     };
