@@ -663,19 +663,21 @@ export function addAppealLocally(input: {
   const now = new Date();
   const createdAt = `${now.toISOString().slice(0, 10)} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const store = loadClientState();
-  store.appeals.unshift({
+  const appeal: AppealItem = {
     id: makeId('app'),
     type: input.type,
     name: cleanName,
     contact: cleanContact,
-    telegramId: cleanTgId || undefined,
+    telegramId: cleanTgId || '',
     bankName: cleanBank || undefined,
     message: cleanMessage,
     status: 'Yangi',
     createdAt,
-  });
+  };
+  store.appeals.unshift(appeal);
   if (store.appeals.length > 200) store.appeals.length = 200;
   saveClientState(store);
+  void syncAppealToSupabaseIfConfigured(appeal);
   return { ok: true, state: buildPublicState(store) };
 }
 
@@ -1147,6 +1149,30 @@ export async function deleteVideoLessonFromSupabase(
 
   const nextState = deleteVideoLessonLocally(id);
   return { ok: true, state: nextState };
+}
+
+export async function syncAppealToSupabaseIfConfigured(appeal: AppealItem): Promise<void> {
+  if (!supabase) return;
+  try {
+    await supabase.from('appeals').upsert(
+      {
+        id: appeal.id,
+        type: appeal.type,
+        name: appeal.name,
+        contact: appeal.contact,
+        telegram_id: appeal.telegramId || '',
+        bank_name: appeal.bankName ?? null,
+        message: appeal.message,
+        status: appeal.status,
+        admin_reply: appeal.adminReply ?? null,
+        replied_at: appeal.repliedAt ?? null,
+        created_at: appeal.createdAt,
+      },
+      { onConflict: 'id' },
+    );
+  } catch {
+    // Non-blocking if appeals table is not yet present in Supabase
+  }
 }
 
 export async function syncBanksToSupabaseIfConfigured(banks: BankOffer[]): Promise<void> {
