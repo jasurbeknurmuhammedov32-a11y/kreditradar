@@ -21,7 +21,7 @@ import {
   saveClientState,
   syncBanksToSupabaseIfConfigured,
 } from './clientStore.ts';
-import { type ContentPostMode, stripMarkdown } from './infographic.ts';
+import { type ContentPostMode, fixUzbekOrthography, stripMarkdown } from './infographic.ts';
 
 const GEMINI_REST_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const PRIMARY_MODEL = 'gemini-2.5-flash';
@@ -544,9 +544,10 @@ Admin aniq quyidagi mavzuni berdi: "${topicHint}".
 FAQAT va FAQAT shu mavzu haqida yozing! O‘zingizdan boshqa shablon mavzularga (masalan: "Kredit ololmayotganlar...", "Nasiya siri", "Kafil bo‘lish" va h.k.) UMUMAN o‘tib ketmang!`
     : `Admin mavzu kiritmadi, shuning uchun O‘zbekiston aholisi uchun hozirgi dolzarb kredit, moliyaviy xavfsizlik yoki iste’molchi huquqi mavzusini tanlang.`;
 
-  const spellingRule = `O‘ZBEK TILI IMLO VA KOPIRAYTING QOIDASI:
-- 100% grammatik jihatdan xatosiz, tabiiy o‘zbek lotin alifbosida yozing (o‘, g‘, sh, ch, tutuq belgisi ’ to‘g‘ri ishlatilsin).
-- Admin yozgan mavzuda yoki o‘z matningizda imlo xatolar bo‘lsa (masalan: "to'lasnga" -> "to‘lashga", "Fribgarlar" -> "Firibgarlar", "kredid" -> "kredit", "banq" -> "bank", "talim" -> "ta’lim"), ularni albatta to‘g‘ri shaklga keltiring!
+  const spellingRule = `O‘ZBEK TILI IMLO VA KOPIRAYTING QOIDASI (QAT’IY):
+- 100% grammatik jihatdan xatosiz, adabiy va tabiiy o‘zbek lotin alifbosida yozing (o‘, g‘, sh, ch, tutuq belgisi ’ to‘g‘ri ishlatilsin).
+- Admin yozgan mavzuda yoki o‘z matningizda imlo xatolar bo‘lsa (masalan: "qillish" -> "qilish", "mollyaviy" -> "moliyaviy", "to'lasnga" -> "to‘lashga", "Fribgarlar" -> "Firibgarlar", "kredid" -> "kredit", "banq" -> "bank", "talim" -> "ta’lim"), ularni albatta to‘g‘ri shaklga keltiring!
+- Yuborishdan oldin har bir so‘zni ikki marta tekshiring: qo‘sh undosh va unli xatolari bo‘lmasin.
 - Bir xil qolipdagi takrorlanuvchi kirish gaplardan ("Diqqat! Bilasizmi?", "Hamma ham bilmaydigan sir") saqlaning — har safar mavzuga mos jonli va yangi kopirayterlik ilgagi (hook) yozing.
 - Texnik izohlar ("Google qidiruv cheklovi...", "API xatosi" va h.k.) UMUMAN yozmang!`;
 
@@ -582,7 +583,7 @@ QAT’IY FORMAT (Hech qanday Markdown belgisi — ###, **, *, __, --- ISHLATMANG
 (${isQaStyle ? 'Imlosi tuzatilgan savol/mavzu — maksimal 72 belgi' : 'Intrigali, aniq va qisqa sarlavha — maksimal 72 belgi'})
 
 [IZOH]
-(Rasm ostiga hamda sarlavha tagiga tushadigan lo‘nda 1 qatorli javob/xulosa — maksimal 100 belgi)
+(Faqat kartochka rasmida sarlavha tagiga tushadigan lo‘nda 1 qatorli xulosa — maksimal 100 belgi)
 
 [PUNKT1]
 (${isQaStyle ? '1-aniq javob yoki birinchi qadam (savolni takrorlamang!)' : '1-asosiy aniq fakt yoki qoida'} — maksimal 95 belgi)
@@ -593,6 +594,9 @@ QAT’IY FORMAT (Hech qanday Markdown belgisi — ###, **, *, __, --- ISHLATMANG
 [PUNKT3]
 (3-sodda huquqiy xulosa yoki keyingi to‘g‘ri qadam — maksimal 95 belgi, soxta modda raqami to‘qimang)
 
+[TELEGRAM_MATN]
+(Telegram post ostidagi ixcham, jonli va [IZOH] ni SO‘ZMA-SO‘Z TAKRORLAMAYDIGAN 1–2 gapli qo‘shimcha izoh: foydalanuvchini qiziqtiring va amaliy foydasini ayting — maksimal 180 belgi)
+
 [MANBA]
 (Manba: Lex.uz / CBU.uz / Sud.uz / Cert.uz yoki mavzuga eng mos real rasmiy hujjat)
 
@@ -601,8 +605,8 @@ Joriy MB ma’lumoti (faqat kerak bo‘lsa ishlating): Asosiy stavka ${ind.polic
       parts: [
         {
           text: topicHint
-            ? `Aynan ushbu mavzu bo‘yicha (imlo xatolarini tuzatib) 1 ta tayyor jurnal kartochka (sarlavha, 1 qator izoh, 3 ta punkt, manba) yozing: "${topicHint}"`
-            : `O‘zbekiston aholisi uchun dolzarb moliyaviy mavzu bo‘yicha ${style} uslubida 1 ta tayyor jurnal kartochka (sarlavha, 1 qator izoh, 3 ta punkt, manba) yozing.`,
+            ? `Aynan ushbu mavzu bo‘yicha (imlo xatolarini tuzatib) 1 ta tayyor jurnal kartochka (sarlavha, izoh, 3 ta punkt, alohida Telegram izohi, manba) yozing: "${topicHint}"`
+            : `O‘zbekiston aholisi uchun dolzarb moliyaviy mavzu bo‘yicha ${style} uslubida 1 ta tayyor jurnal kartochka (sarlavha, izoh, 3 ta punkt, alohida Telegram izohi, manba) yozing.`,
         },
       ],
     });
@@ -617,26 +621,29 @@ Joriy MB ma’lumoti (faqat kerak bo‘lsa ishlating): Asosiy stavka ${ind.polic
         const idx = after.indexOf(`[${nt}]`);
         if (idx !== -1 && idx < endIdx) endIdx = idx;
       }
-      return stripMarkdown(after.slice(0, endIdx)).replace(/\s+/g, ' ').trim();
+      return fixUzbekOrthography(stripMarkdown(after.slice(0, endIdx)).replace(/\s+/g, ' ').trim());
     };
 
     const headline =
-      grab('SARLAVHA', ['IZOH', 'PUNKT1', 'PUNKT2', 'PUNKT3', 'MANBA']).slice(0, 88) ||
-      topicHint ||
+      grab('SARLAVHA', ['IZOH', 'PUNKT1', 'PUNKT2', 'PUNKT3', 'TELEGRAM_MATN', 'MANBA']).slice(0, 88) ||
+      fixUzbekOrthography(topicHint) ||
       'KreditRadar: Muhim tahlil';
     const summaryText =
-      grab('IZOH', ['PUNKT1', 'PUNKT2', 'PUNKT3', 'MANBA']).slice(0, 120) ||
+      grab('IZOH', ['PUNKT1', 'PUNKT2', 'PUNKT3', 'TELEGRAM_MATN', 'MANBA']).slice(0, 120) ||
       'Asosiy xulosa va 3 ta muhim javob yuqoridagi kartochkada.';
-    const normHead = headline.toLowerCase().replace(/[^a-z0-9o‘g‘]/gi, '');
+    const tgHook = grab('TELEGRAM_MATN', ['MANBA']).slice(0, 240);
+    const normStr = (s: string) => s.toLowerCase().replace(/[^a-z0-9o‘g‘]/gi, '');
+    const normHead = normStr(headline);
+    const normSum = normStr(summaryText);
     const rawPoints = [
-      grab('PUNKT1', ['PUNKT2', 'PUNKT3', 'MANBA']),
-      grab('PUNKT2', ['PUNKT3', 'MANBA']),
-      grab('PUNKT3', ['MANBA']),
+      grab('PUNKT1', ['PUNKT2', 'PUNKT3', 'TELEGRAM_MATN', 'MANBA']),
+      grab('PUNKT2', ['PUNKT3', 'TELEGRAM_MATN', 'MANBA']),
+      grab('PUNKT3', ['TELEGRAM_MATN', 'MANBA']),
     ]
       .map((p) => p.replace(/^(savol|❓\s*savol)\s*:\s*/i, '').trim())
       .filter((p) => {
         if (p.length < 8) return false;
-        const normP = p.toLowerCase().replace(/[^a-z0-9o‘g‘]/gi, '');
+        const normP = normStr(p);
         if (!normHead) return true;
         return normP !== normHead && !normHead.startsWith(normP) && !normP.startsWith(normHead);
       });
@@ -644,12 +651,18 @@ Joriy MB ma’lumoti (faqat kerak bo‘lsa ishlating): Asosiy stavka ${ind.polic
     const fallbackSource = result.sources[0]?.title
       ? `Manba: ${result.sources[0].title}`
       : 'Manba: Lex.uz · CBU.uz';
-    const sourceLabel = rawSourceLine
-      ? (rawSourceLine.startsWith('Manba') ? rawSourceLine : `Manba: ${rawSourceLine}`).slice(0, 120)
-      : fallbackSource;
+    const sourceLabel = fixUzbekOrthography(
+      rawSourceLine
+        ? (rawSourceLine.startsWith('Manba') ? rawSourceLine : `Manba: ${rawSourceLine}`).slice(0, 120)
+        : fallbackSource,
+    );
 
-    // For full card mode, Telegram caption is strictly 1 short line + official source (no long body!)
-    const caption = `${summaryText}\n\n${sourceLabel}`;
+    const cardCta = 'Shaxsiy tekshiruv va bepul hisob-kitob uchun KreditRadar ilovasini oching 👇';
+    const complementaryLead =
+      tgHook && normStr(tgHook) !== normSum && !normSum.includes(normStr(tgHook))
+        ? tgHook
+        : 'Muhim tafsilotlarni yuqoridagi kartochkada saqlab oling va yaqinlaringiz bilan ulashing.';
+    const caption = fixUzbekOrthography(`${complementaryLead}\n\n${sourceLabel}\n\n${cardCta}`);
 
     return {
       headline,
@@ -680,43 +693,48 @@ ${smartNumbersRule}
 TUZILISH VA QAT’IY QOIDALAR:
 1) Postda ALBATTA quyidagilar bo‘lsin:
    - E’tiborni tortuvchi savol yoki sarlavha (1-qator, maksimal 74 belgi — u rasm ustiga yirik sarlavha bo‘lib tushadi!)
+   - 2-qator va undan keyingilar poster sarlavhasini SO‘ZMA-SO‘Z takrorlamasin, balki posterni to‘ldiruvchi jonli, ixcham va foydali izoh bo‘lsin.
    - ${isQaStyle ? 'Sarlavhadan keyin savolni takrorlamasdan to‘g‘ridan-to‘g‘ri 3 ta aniq javob/qadam bering.' : needsLoanMath ? 'Real foiz stavkasi (%) va oddiy odam tushunadigan so‘mdagi (UZS) ixcham misol hisob-kitob.' : 'Aniq amaliy faktlar, kimga murojaat qilish va darhol qilinadigan qadamlar (keraksiz kredit foiz misolini qo‘shmang!).'}
    - O‘zbekiston qonunchiligiga tayangan xolis va oddiy xulosa (soxta modda raqami to‘qimang — faqat rasmiy manbadan tasdiqlangan hujjat nomini yozing).
 2) Uslub: ${style}. ${MARKETING_INSTRUCTIONS[style]}
-3) Faqat 1 TA lo‘nda tayyor post yozing (variantlar bermang). Jami uzunlik 850 belgidan OSHMASIN.
+3) Faqat 1 TA lo‘nda tayyor post yozing (variantlar bermang). Jami uzunlik 750 belgidan OSHMASIN.
 4) Hech qanday Markdown belgisini (###, **, *, __, ---, #) ISHLATMANG. Faqat toza oddiy matn yozing.
 5) Joriy MB ko‘rsatkichlari (faqat mavzuga mos bo‘lsa ishlating): Asosiy stavka ${ind.policyRate}%, NPL ${ind.npl}%.
 6) Post oxiridan oldingi qatorda aynan shu mavzuga mos rasmiy manbani quyidagi ko‘rinishda yozing:
    Manba: Lex.uz / CBU.uz / Sud.uz / Cert.uz (yoki mavzuga eng mos real rasmiy hujjat)
 7) Postning ENG OXIRGI qatorida AYNAN shu jumla tursin:
-   Shaxsiy hisob-kitob uchun pastdagi tugma orqali KreditRadar ilovasiga kiring 👇`,
+   KreditRadar ilovasini ochish uchun pastdagi tugmani bosing 👇`,
     parts: [
       {
         text: topicHint
-          ? `Aynan ushbu mavzu bo‘yicha (imlo xatolarini tuzatib) 1 ta qisqa Telegram tahlil post (maksimal 750 belgi) yozing: "${topicHint}"`
-          : `O‘zbekiston aholisi uchun dolzarb moliyaviy mavzu bo‘yicha ${style} uslubida 1 ta qisqa Telegram tahlil post (maksimal 750 belgi) yozing.`,
+          ? `Aynan ushbu mavzu bo‘yicha (imlo xatolarini tuzatib) 1 ta qisqa Telegram tahlil post (maksimal 700 belgi) yozing: "${topicHint}"`
+          : `O‘zbekiston aholisi uchun dolzarb moliyaviy mavzu bo‘yicha ${style} uslubida 1 ta qisqa Telegram tahlil post (maksimal 700 belgi) yozing.`,
       },
     ],
   });
 
-  let cleaned = stripMarkdown(result.text);
-  const ctaLine = 'Shaxsiy hisob-kitob uchun pastdagi tugma orqali KreditRadar ilovasiga kiring 👇';
-  if (!cleaned.includes('KreditRadar ilovasiga kiring')) {
-    cleaned = `${cleaned}\n\n${ctaLine}`;
-  }
-
-  const lines = cleaned.split('\n').map((l) => l.trim()).filter(Boolean);
-  const headline = lines[0]?.slice(0, 90) || topicHint || 'KreditRadar: Moliyaviy tahlil';
-  const sourceLine = lines.find((l) => /^manba\s*:/i.test(l));
+  const cleanedRaw = fixUzbekOrthography(stripMarkdown(result.text));
+  const rawLines = cleanedRaw.split('\n').map((l) => l.trim()).filter(Boolean);
+  const headline = rawLines[0]?.slice(0, 90) || fixUzbekOrthography(topicHint) || 'KreditRadar: Moliyaviy tahlil';
+  const sourceLine = rawLines.find((l) => /^manba\s*:/i.test(l));
   const fallbackSource = result.sources[0]?.title
     ? `Manba: ${result.sources[0].title}`
     : 'Manba: Lex.uz · CBU.uz';
-  const sourceLabel = sourceLine ? sourceLine.slice(0, 120) : fallbackSource;
+  const sourceLabel = fixUzbekOrthography(sourceLine ? sourceLine.slice(0, 120) : fallbackSource);
+
+  // Strip the poster headline from the Telegram caption so it complements rather than duplicates the poster
+  const bodyLines = rawLines.slice(1);
+  let caption = bodyLines.length > 0 ? bodyLines.join('\n\n') : cleanedRaw;
+  const ctaLine = 'KreditRadar ilovasini ochish uchun pastdagi tugmani bosing 👇';
+  if (!/kreditradar/i.test(caption.split('\n').slice(-1)[0] || '')) {
+    caption = `${caption}\n\n${ctaLine}`;
+  }
+  caption = fixUzbekOrthography(caption);
 
   return {
     headline,
-    content: cleaned,
-    summaryText: lines[1]?.slice(0, 130) || '',
+    content: caption,
+    summaryText: bodyLines[0]?.slice(0, 130) || '',
     points: [],
     mode: 'visual',
     style,
@@ -1495,7 +1513,7 @@ export async function publishToTelegramClient(params: {
     );
   }
 
-  const cleanText = stripMarkdown(params.text);
+  const cleanText = fixUzbekOrthography(stripMarkdown(params.text));
   if (!cleanText) {
     throw new Error('Yuboriladigan matn bo‘sh.');
   }
@@ -1503,8 +1521,9 @@ export async function publishToTelegramClient(params: {
   const rawCh = (params.channelUsername || '@kredit_radar').trim();
   const chatId = rawCh.startsWith('@') || /^-?\d+$/.test(rawCh) ? rawCh : `@${rawCh}`;
   const candidateUrl = (params.buttonUrl ?? '').trim();
+  const isLegacyShortAppUrl = /^https:\/\/t\.me\/kredit_radar_bot\/app\/?(\?.*)?$/i.test(candidateUrl);
   const buttonUrl =
-    /^https:\/\/t\.me\/[A-Za-z0-9_]+(\/[A-Za-z0-9_]+)?(\?.*)?$/i.test(candidateUrl)
+    !isLegacyShortAppUrl && /^https:\/\/t\.me\/[A-Za-z0-9_]+(\/[A-Za-z0-9_]+)?(\?.*)?$/i.test(candidateUrl)
       ? candidateUrl
       : DEFAULT_TELEGRAM_APP_URL;
   const replyMarkup = {
