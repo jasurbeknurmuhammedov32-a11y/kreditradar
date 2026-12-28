@@ -50,17 +50,40 @@ interface TelegramWindow extends Window {
   Telegram?: { WebApp?: TelegramWebAppInstance };
 }
 
+const TG_USER_ID_CACHE_KEY = 'kreditradar_tg_user_id';
+
+function cacheTelegramUserId(id: string): void {
+  if (!/^\d{4,20}$/.test(id)) return;
+  try {
+    localStorage.setItem(TG_USER_ID_CACHE_KEY, id);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readCachedTelegramUserId(): string | null {
+  try {
+    const cached = (localStorage.getItem(TG_USER_ID_CACHE_KEY) || '').replace(/[^\d]/g, '');
+    return /^\d{4,20}$/.test(cached) ? cached : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getTelegramWebAppUser(): TelegramWebAppUser | null {
   const tg = (window as TelegramWindow).Telegram?.WebApp;
+
+  // 1) Check initDataUnsafe.user
   const unsafeUser = tg?.initDataUnsafe?.user;
   if (unsafeUser?.id !== undefined && unsafeUser?.id !== null && String(unsafeUser.id).trim()) {
     const cleanId = String(unsafeUser.id).replace(/[^\d]/g, '');
     if (cleanId) {
+      cacheTelegramUserId(cleanId);
       return { id: cleanId, firstName: unsafeUser.first_name };
     }
   }
 
-  // Fallback: parse user JSON from initData or window.location.hash / search tgWebAppData (Direct Links)
+  // 2) Parse user JSON from initData, then tgWebAppData from window.location.hash and window.location.search
   try {
     const hashStr = window.location.hash.replace(/^#/, '');
     const hashParams = new URLSearchParams(hashStr);
@@ -90,18 +113,22 @@ export function getTelegramWebAppUser(): TelegramWebAppUser | null {
         const parsed = JSON.parse(userJson) as { id?: number | string; first_name?: string };
         const cleanId = parsed?.id !== undefined ? String(parsed.id).replace(/[^\d]/g, '') : '';
         if (cleanId) {
+          cacheTelegramUserId(cleanId);
           return { id: cleanId, firstName: parsed.first_name };
         }
       }
     }
-    return null;
   } catch {
-    return null;
+    // Fall through to cached ID
   }
+
+  // 3) Fallback to previously cached real Telegram user ID (survives Direct Link launches omitting initDataUnsafe)
+  const cachedId = readCachedTelegramUserId();
+  return cachedId ? { id: cachedId } : null;
 }
 
 export function getTelegramUserId(): string | null {
-  return getTelegramWebAppUser()?.id ?? null;
+  return getTelegramWebAppUser()?.id ?? readCachedTelegramUserId();
 }
 
 export default function App() {
