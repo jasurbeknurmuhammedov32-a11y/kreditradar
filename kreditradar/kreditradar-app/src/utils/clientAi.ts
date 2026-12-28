@@ -25,10 +25,25 @@ import { type ContentPostMode, stripMarkdown } from './infographic.ts';
 
 const GEMINI_REST_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const PRIMARY_MODEL = 'gemini-2.5-flash';
+const FALLBACK_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const RETRY_BACKOFF_MS = [2000, 4000, 8000];
 const AUTO_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const MANUAL_SYNC_COOLDOWN_MS = 15 * 1000;
 
 let cachedActiveModel: string | null = null;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableGeminiError(status: number, data: GeminiRestResponse): boolean {
+  if (status === 503 || status === 429) return true;
+  if (data.error?.code === 503 || data.error?.code === 429) return true;
+  const errStatus = (data.error?.status || '').toUpperCase();
+  if (errStatus === 'UNAVAILABLE' || errStatus === 'RESOURCE_EXHAUSTED') return true;
+  const msg = (data.error?.message || '').toLowerCase();
+  return msg.includes('high demand') || msg.includes('overloaded') || msg.includes('unavailable');
+}
 
 interface GeminiPart {
   text?: string;
@@ -97,6 +112,9 @@ function mapGeminiError(status: number, rawMessage?: string): string {
   }
   if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
     return 'Gemini API so‘rovlar kvotasi vaqtincha tugagan. Birozdan so‘ng qayta urinib ko‘ring.';
+  }
+  if (status === 503 || msg.toLowerCase().includes('high demand') || msg.toLowerCase().includes('unavailable')) {
+    return 'AI xizmati hozir band. Bir necha soniyadan so‘ng qayta urinib ko‘ring.';
   }
   return msg
     ? `Gemini xatosi (${status}): ${msg.slice(0, 180)}`
@@ -171,6 +189,41 @@ function isModelNotFound(status: number, data: GeminiRestResponse): boolean {
   return msg.includes('not found') && msg.includes('model');
 }
 
+async function attemptModelWithRetry(
+  params: {
+    apiKey: string;
+    model: string;
+    systemInstruction?: string;
+    parts: GeminiPart[];
+    useSearch?: boolean;
+    responseMimeType?: string;
+    responseSchema?: Record<string, unknown>;
+  },
+  maxRetries: number,
+): Promise<{ ok: boolean; status: number; data: GeminiRestResponse }> {
+  let lastAttempt: { ok: boolean; status: number; data: GeminiRestResponse } = {
+    ok: false,
+    status: 503,
+    data: {},
+  };
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    lastAttempt = await sendGeminiRequest(params);
+    if (lastAttempt.ok) return lastAttempt;
+
+    if (!isRetryableGeminiError(lastAttempt.status, lastAttempt.data)) {
+      return lastAttempt;
+    }
+
+    if (attempt < maxRetries) {
+      const waitMs = RETRY_BACKOFF_MS[attempt] ?? RETRY_BACKOFF_MS[RETRY_BACKOFF_MS.length - 1];
+      await sleep(waitMs);
+    }
+  }
+
+  return lastAttempt;
+}
+
 async function rawGeminiGenerate(params: {
   apiKey: string;
   model?: string;
@@ -180,28 +233,54 @@ async function rawGeminiGenerate(params: {
   responseMimeType?: string;
   responseSchema?: Record<string, unknown>;
 }): Promise<{ ok: boolean; status: number; data: GeminiRestResponse }> {
-  const chosenModel = cachedActiveModel || params.model || PRIMARY_MODEL;
-  const firstAttempt = await sendGeminiRequest({ ...params, model: chosenModel });
+  const initialModel = cachedActiveModel || params.model || PRIMARY_MODEL;
+  const modelsToTry = [initialModel, ...FALLBACK_MODELS.filter((m) => m !== initialModel)];
 
-  if (firstAttempt.ok || !isModelNotFound(firstAttempt.status, firstAttempt.data)) {
-    return firstAttempt;
+  let lastAttempt: { ok: boolean; status: number; data: GeminiRestResponse } = {
+    ok: false,
+    status: 503,
+    data: {},
+  };
+
+  for (let i = 0; i < modelsToTry.length; i += 1) {
+    const model = modelsToTry[i];
+    // Primary model gets up to 3 retries with exponential backoff (2s -> 4s -> 8s);
+    // fallback models get 1 retry (2s) so requests stay snappy.
+    const maxRetries = i === 0 ? 3 : 1;
+    lastAttempt = await attemptModelWithRetry({ ...params, model }, maxRetries);
+
+    if (lastAttempt.ok) return lastAttempt;
+
+    // Immediately abort on invalid API key (no point retrying other models)
+    const errMsg = lastAttempt.data.error?.message || '';
+    if (lastAttempt.status === 401 || lastAttempt.status === 403 || errMsg.includes('API_KEY_INVALID')) {
+      return lastAttempt;
+    }
+
+    // If retryable (503/429) or model not found (404), continue to the next fallback model
+    if (isRetryableGeminiError(lastAttempt.status, lastAttempt.data) || isModelNotFound(lastAttempt.status, lastAttempt.data)) {
+      continue;
+    }
+
+    return lastAttempt;
   }
 
-  // Model returned 404 -> discover the first active flash model supporting generateContent and retry
-  const discovered = await discoverActiveFlashModel(params.apiKey, chosenModel);
-  if (!discovered) {
-    return firstAttempt;
+  // Last-resort dynamic discovery if all known models returned 404
+  if (isModelNotFound(lastAttempt.status, lastAttempt.data)) {
+    const discovered = await discoverActiveFlashModel(params.apiKey, initialModel);
+    if (discovered && !modelsToTry.includes(discovered)) {
+      cachedActiveModel = discovered;
+      return attemptModelWithRetry({ ...params, model: discovered }, 1);
+    }
   }
 
-  cachedActiveModel = discovered;
-  return sendGeminiRequest({ ...params, model: discovered });
+  return lastAttempt;
 }
 
 /**
- * First attempts Google Search Grounding on gemini-3.5-flash-lite
- * (with automatic 404 discovery fallback via ListModels).
- * If the API rejects google_search or hits a search restriction/quota limit,
- * automatically falls back to a plain generateContent call.
+ * Attempts Google Search Grounding on gemini-2.5-flash with exponential backoff
+ * retries on 503/429 and automatic fallback to gemini-2.5-flash-lite / gemini-2.0-flash.
+ * If search grounding still fails, falls back cleanly to a plain generateContent call.
  */
 async function callGeminiWithSearchFallback(params: {
   systemInstruction?: string;
